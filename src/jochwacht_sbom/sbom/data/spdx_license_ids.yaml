@@ -10,20 +10,22 @@
 # an identifier.
 #
 # SOURCE: SPDX License List, licenses.json, version below.
-#   https://github.com/spdx/license-list-data/blob/v3.28.0/json/licenses.json
+#   https://github.com/spdx/license-list-data/blob/v3.29.0/json/licenses.json
+#   sha256 47d1cc681abe31166b342b6cc4aab13a6ba8ea5c48794697fe3bf8b1dbaf509a (lifted 01.12.2026, see below)
 # Exception identifiers (the right-hand side of a WITH expression) are NOT in
 # here: they belong in an expression, never in ``license.id``.
 #
 # HOW TO REFRESH — and why it is not simply "take the newest":
 # The published CycloneDX schemas carry their own snapshot of this list. The
 # file ``spdx.schema.json`` names it in its ``$comment``; for the 1.5/1.6/1.7
-# schemas current on 2026-10-26 that is ``v1.1-3.28.0`` — the same version as
+# schemas current on 2026-10-26 that was ``v1.1-3.28.0``; cyclonedx-python-lib lifted
+# its snapshot to ``v1.1-3.29.0`` and this file followed on 01.12.2026 — the same version as
 # below, which is why every identifier here validates. Lift this file to a
 # newer SPDX list only together with a check that the CycloneDX schemas have
 # followed; otherwise a newer identifier is correct per SPDX and still makes
 # the document fail validation. ``tests/test_sbom/test_spec_versions.py``
 # performs that check against the published schemas.
-license_list_version: "3.28.0"
+license_list_version: "3.29.0"
 identifiers:
   - 0BSD
   - 3D-Slicer-1.0
@@ -78,6 +80,7 @@ identifiers:
   - Aspell-RU
   - ASWF-Digital-Assets-1.0
   - ASWF-Digital-Assets-1.1
+  - atc-game
   - Baekmuk
   - Bahyph
   - Barr
@@ -95,6 +98,7 @@ identifiers:
   - Borceux
   - Brian-Gladman-2-Clause
   - Brian-Gladman-3-Clause
+  - Brian-Gladman-3-Clause-no-conversion
   - BSD-1-Clause
   - BSD-2-Clause
   - BSD-2-Clause-Darwin
@@ -103,6 +107,7 @@ identifiers:
   - BSD-2-Clause-NetBSD
   - BSD-2-Clause-Patent
   - BSD-2-Clause-pkgconf-disclaimer
+  - BSD-2-Clause-pos-unchanged
   - BSD-2-Clause-Views
   - BSD-3-Clause
   - BSD-3-Clause-acpica
@@ -117,6 +122,7 @@ identifiers:
   - BSD-3-Clause-No-Nuclear-License-2014
   - BSD-3-Clause-No-Nuclear-Warranty
   - BSD-3-Clause-Open-MPI
+  - BSD-3-Clause-OpenWebUI
   - BSD-3-Clause-Sun
   - BSD-3-Clause-Tso
   - BSD-4-Clause
@@ -125,16 +131,20 @@ identifiers:
   - BSD-4.3RENO
   - BSD-4.3TAHOE
   - BSD-Advertising-Acknowledgement
+  - BSD-ask-to-endorse
   - BSD-Attribution-HPND-disclaimer
   - BSD-Inferno-Nettverk
   - BSD-Mark-Modifications
   - BSD-Protection
+  - BSD-Source-alt-GPL
   - BSD-Source-beginning-file
   - BSD-Source-Code
+  - BSD-Source-Code-no-disclaimer
   - BSD-Systemics
   - BSD-Systemics-W3Works
   - BSL-1.0
   - Buddy
+  - Bugroff
   - BUSL-1.1
   - bzip2-1.0.5
   - bzip2-1.0.6
@@ -163,6 +173,7 @@ identifiers:
   - CC-BY-NC-2.5
   - CC-BY-NC-3.0
   - CC-BY-NC-3.0-DE
+  - CC-BY-NC-3.0-IGO
   - CC-BY-NC-4.0
   - CC-BY-NC-ND-1.0
   - CC-BY-NC-ND-2.0
@@ -285,6 +296,7 @@ identifiers:
   - Fair
   - FBM
   - FDK-AAC
+  - FDK-MPEG-H
   - Ferguson-Twofish
   - Frameworx-1.0
   - FreeBSD-DOC
@@ -359,6 +371,7 @@ identifiers:
   - hdparm
   - HIDAPI
   - Hippocratic-2.1
+  - Hippocratic-3.0-core
   - HP-1986
   - HP-1989
   - HPND
@@ -398,6 +411,7 @@ identifiers:
   - iMatix
   - Imlib2
   - Info-ZIP
+  - Informatica
   - Inner-Net-2.0
   - InnoSetup
   - Intel
@@ -508,6 +522,7 @@ identifiers:
   - MulanPSL-2.0
   - Multics
   - Mup
+  - MVT-1.1
   - NAIST-2003
   - NASA-1.3
   - Naumen
