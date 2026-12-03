@@ -5,11 +5,11 @@
 # (AGPL-3.0, GFDL-1.x, the '-with-...-exception' ids, eCos-2.0, ...) has no
 # entry: its replacement is not stated by name and is never guessed.
 #
-# SOURCE: spdx/license-list-data v3.28.0, json/licenses.json
-#   sha256 f728c534d8bd1044fc515a2ddb2292be99559021d830bfa3281be0bcd36302ee
-#   (release tarball sha256 52375a91b28b5f6f3142c4b3a555086482f1e09be68c4fa7fdbf377d37afa340;
-#   read by suite-c, 14.11.2026, released by the coordination).
-license_list_version: "3.28.0"
+# SOURCE: spdx/license-list-data v3.29.0, json/licenses.json
+#   sha256 47d1cc681abe31166b342b6cc4aab13a6ba8ea5c48794697fe3bf8b1dbaf509a
+#   (raw file of the tag v3.29.0; lifted 01.12.2026 by the Jochwacht service with the same
+#   generator rule, checked to reproduce 3.28.0 byte for byte first).
+license_list_version: "3.29.0"
 replacements:
   "GPL-1.0": {current: "GPL-1.0-only", name: "GNU General Public License v1.0 only"}
   "GPL-1.0+": {current: "GPL-1.0-or-later", name: "GNU General Public License v1.0 or later"}

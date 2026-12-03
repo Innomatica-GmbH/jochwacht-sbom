@@ -1,6 +1,6 @@
 [project]
 name = "jochwacht-sbom"
-version = "0.21.0"
+version = "0.21.1"
 description = "SBOM generation for embedded builds — CMake, Meson, Autotools, Yocto, Buildroot, Zephyr, vcpkg — one command writes a CycloneDX bill of materials from your build; sends nothing unless you say so."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -32,8 +32,9 @@ dependencies = [
 dev = [
     # Foreign cross-check: it ships the published CycloneDX schemas, so our
     # output is judged by the specification, not by our own expectations.
-    # 11.12 is the version measured to know 1.7.
-    "cyclonedx-python-lib[validation]>=11.12",
+    # 11.12 is the version measured to know 1.7; 11.14 knows the SPDX license
+    # list 3.29 the collector ships (0.21.1).
+    "cyclonedx-python-lib[validation]>=11.14",
     "pytest>=8.0",
     "ruff>=0.16,<0.17",
     "mypy>=1.10",

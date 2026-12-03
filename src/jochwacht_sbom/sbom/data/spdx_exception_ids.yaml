@@ -8,10 +8,11 @@
 #
 # SOURCE: SPDX License List, exceptions.json, the same version as
 # spdx_license_ids.yaml (keep both in step):
-#   https://github.com/spdx/license-list-data/blob/v3.28.0/json/exceptions.json
+#   https://github.com/spdx/license-list-data/blob/v3.29.0/json/exceptions.json
+#   sha256 59ee7c150de521d635cbf9367b8cf543b8da6781ea3ac1c073d305524f84ada2
 #   sha256 of that file: bd145bb558f44432fcd6f0d7e956ed0124dff72af7641a7cfcb1b557dc390a5b
 # Deprecated identifiers are kept: they are still valid in an expression.
-license_list_version: "3.28.0"
+license_list_version: "3.29.0"
 exceptions:
   - "389-exception"
   - "Asterisk-exception"
@@ -47,6 +48,7 @@ exceptions:
   - "GStreamer-exception-2005"
   - "GStreamer-exception-2008"
   - "Gmsh-exception"
+  - "Google-Patent-WebM"
   - "Independent-modules-exception"
   - "KiCad-libraries-exception"
   - "LGPL-3.0-linking-exception"
@@ -71,6 +73,7 @@ exceptions:
   - "SHL-2.1"
   - "SWI-exception"
   - "Simple-Library-Usage-exception"
+  - "Spelling-Provider-LGPL-exception"
   - "Swift-exception"
   - "Texinfo-exception"
   - "UBDL-exception"
