@@ -92,6 +92,8 @@ class CheckComponent(BaseModel):
     #: file falls under is not stated, so no licence is claimed for the file.
     local_license_by_part: bool = Field(default=False, exclude=True)
     local_cpe: str = Field(default="", exclude=True)
+    #: Checksums a lockfile states (#319), CycloneDX algorithm → hex.
+    local_hashes: dict[str, str] = Field(default_factory=dict, exclude=True)
     patches: list[dict[str, Any]] = Field(default_factory=list, exclude=True)
     delivered_files: list[Any] = Field(default_factory=list, exclude=True)
     delivered_image: Any = Field(default=None, exclude=True)
@@ -125,6 +127,9 @@ class CheckStats(BaseModel):
     #: alias folder, and packages kept as shipped although a copy elsewhere
     #: is dev/test material. Local only.
     npm_aliases: int = Field(default=0, exclude=True)
+    #: The project's own name, version and licence from its root
+    #: package.json (#319), for metadata.component of the local bill.
+    root_identity: list[str] = Field(default_factory=list, exclude=True)
     scope_raised: int = Field(default=0, exclude=True)
     #: In-tree Buildroot source folders (relative, "." = the scanned folder)
     #: the generic scanners did not read: Buildroot's own tooling is not the

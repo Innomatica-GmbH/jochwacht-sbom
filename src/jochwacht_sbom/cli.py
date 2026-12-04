@@ -722,6 +722,18 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"(--no-declared-metadata to withhold, --dry-run to inspect).[/dim]"
         )
 
+    # #319 (e): what the bill lacks of the required fields, said plainly.
+    # Licence and checksum come only from what the project states (lockfile,
+    # build); the dependency graph is the suite's (Ivan, 11.09.2026).
+    no_licence = sum(1 for c in real if not (c.local_license or c.license))
+    no_hash = sum(1 for c in real if not c.local_hashes and not c.delivered_files)
+    if no_licence or no_hash:
+        console.print(
+            f"Fields the project does not state: {no_licence} of {len(real)} component(s) "
+            f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
+    console.print("[dim]The bill holds no dependency graph (CycloneDX dependencies): "
+                  "this collector does not read one.[/dim]", soft_wrap=True)
+
     if dry_run or output is not None:
         # #317: what --dry-run shows and --output writes is what --send
         # uploads — the same function with the same input, byte for byte.
