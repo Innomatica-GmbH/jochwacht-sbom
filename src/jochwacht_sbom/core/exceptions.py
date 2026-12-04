@@ -227,7 +227,3 @@ class CheckError(JochwachtError):
 
 class CheckCollectionError(CheckError):
     """Failed to collect dependency metadata from the project."""
-
-
-class CheckUploadError(CheckError):
-    """Failed to upload the check payload to the submit endpoint."""

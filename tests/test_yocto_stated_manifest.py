@@ -92,22 +92,15 @@ def test_b3_without_testdata_both_rows_and_a_warning(tmp_path: Path) -> None:
 
 
 def test_b4_no_build_warning_leaves_the_house(tmp_path: Path) -> None:
-    """The check payload stays without image names; the upload (since 0.21 the
-    full bill, image file names allowed) carries no build warning text."""
+    """The upload (since 0.21 the full bill, image file names allowed)
+    carries no build warning text."""
     from jochwacht_sbom.sbom_out import upload_bytes
 
     root = _yocto(tmp_path)
     folder = root / IMAGES
     (folder / f"{STAMP}.manifest").rename(folder / "other-image-qemux86-64.rootfs.manifest")
     (folder / "core-image-minimal-qemux86-64.rootfs.manifest").unlink()
-    from jochwacht_sbom.payload import build_payload
-
     components, stats = collect_components(root)
-    payload = build_payload(voucher="", contact_email="", tool_version="t",
-                            project_label="fw", components=components, stats=stats)
-    sent = payload.model_dump_json()
-    assert "stated image" not in sent and "testdata" not in sent
-    assert STAMP not in sent and "qemux86-64" not in sent
     upload = upload_bytes(components, stats).decode()
     assert "stated image" not in upload and "testdata" not in upload
     assert not any(w in upload for w in stats.build_warnings)

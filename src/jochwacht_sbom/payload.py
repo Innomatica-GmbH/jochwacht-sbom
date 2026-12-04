@@ -1,26 +1,17 @@
-"""Payload models for the CRA Readiness Check upload (schema version 1).
+"""The collector's component and statistics models.
 
-The payload deliberately carries dependency *metadata only*: component names,
-versions and ecosystems — plus, for components you declared yourself in
-``jochwacht-deps.yaml``, the supplier/license/purl/cpe you wrote there (the
-declaration was written FOR SBOM purposes; discovered components never carry
-these fields). No file paths, no source code, no hostnames. This is the
-data-minimisation promise shown to the prospect via ``--dry-run``; declared
-metadata can be withheld with ``--no-declared-metadata``.
+``CheckComponent`` and ``CheckStats`` carry what the readers found from the
+collector to the bill (``sbom_out``): the local CycloneDX file and, on
+``--send``, the same bill as upload. The former check payload for
+``POST /api/v1/check/submit`` is gone: no service receives it
+(coordination 05.12.2026).
 """
 
 from __future__ import annotations
 
-import hashlib
-from datetime import UTC, datetime
-from typing import Any, Final, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
-
-SCHEMA_VERSION: Final = 1
-
-#: Hard upper bound for a serialised payload (bytes) — mirrored server-side.
-MAX_PAYLOAD_BYTES = 2_000_000
 
 
 class CheckComponent(BaseModel):
@@ -41,11 +32,9 @@ class CheckComponent(BaseModel):
     license: str = ""
     purl: str = ""
     cpe: str = ""
-    #: The purl the reader found, for the LOCAL bill only. ``exclude=True``
-    #: like the fields below: the payload of ``--send`` carries names and
-    #: versions, never a purl of a discovered component (``purl`` above is
-    #: the customer's own declaration). The local file needs it, or it is
-    #: of little use to a vulnerability tool.
+    #: The purl the reader found (``purl`` above is the customer's own
+    #: declaration). The bill writes it, the local file and the upload of
+    #: ``--send`` alike: the service matches by purl (#294).
     local_purl: str = Field(default="", exclude=True)
     #: What the source declared instead of a version (``branch:main`` for a
     #: west project on a branch, a range for a NuGet floor). Local bill only.
@@ -189,71 +178,3 @@ class CheckStats(BaseModel):
     #: Read files that state checksums this collector does not take over
     #: (0.22.0-a): the output must not say the project states none. Local only.
     checksums_not_read: list[str] = Field(default_factory=list, exclude=True)
-
-
-class CheckPayload(BaseModel):
-    """Complete upload payload for ``POST /api/v1/check/submit``."""
-
-    schema_version: Literal[1] = SCHEMA_VERSION
-    voucher: str
-    contact_email: str
-    collected_at: str
-    tool_version: str
-    project_label: str
-    components: list[CheckComponent]
-    stats: CheckStats
-    #: Report language chosen by the customer ("de"/"en"). "" = not
-    #: chosen at the CLI — the server then uses the language of the
-    #: landing page the code was issued on, falling back to German.
-    lang: str = ""
-
-
-def anonymize_label(label: str) -> str:
-    """Replace a project label with a short stable hash.
-
-    Args:
-        label: Human-readable project label (usually the directory name).
-
-    Returns:
-        First 12 hex chars of the SHA-256 of the label, prefixed for clarity.
-    """
-    digest = hashlib.sha256(label.encode("utf-8")).hexdigest()[:12]
-    return f"anon-{digest}"
-
-
-def build_payload(
-    *,
-    voucher: str,
-    contact_email: str,
-    tool_version: str,
-    project_label: str,
-    components: list[CheckComponent],
-    stats: CheckStats,
-    anonymize: bool = False,
-    lang: str = "",
-) -> CheckPayload:
-    """Assemble the upload payload with a UTC collection timestamp.
-
-    Args:
-        voucher: Partner voucher / campaign code.
-        contact_email: Where the report should be sent.
-        tool_version: jochwacht-sbom version string.
-        project_label: Project name; hashed when ``anonymize`` is set.
-        components: Detected components (deduplicated).
-        stats: Aggregate scan statistics.
-        anonymize: Replace the project label with a stable hash.
-
-    Returns:
-        A validated :class:`CheckPayload`.
-    """
-    label = anonymize_label(project_label) if anonymize else project_label
-    return CheckPayload(
-        voucher=voucher,
-        contact_email=contact_email,
-        collected_at=datetime.now(UTC).isoformat(timespec="seconds"),
-        tool_version=tool_version,
-        project_label=label,
-        components=sorted(components, key=lambda c: (c.name.lower(), c.ecosystem)),
-        stats=stats,
-        lang=lang,
-    )
