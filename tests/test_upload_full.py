@@ -127,9 +127,9 @@ def test_no_absolute_path_host_or_user_in_the_upload(tmp_path: Path) -> None:
 def _send(proj: Path, monkeypatch: Any, *args: str) -> tuple[Any, list[bytes]]:
     sent: list[bytes] = []
 
-    def upload(self: Any, sbom: bytes, *, product: str, release: str = "") -> dict[str, Any]:
+    def upload(self: Any, sbom: bytes, *, product: str, version: Any) -> dict[str, Any]:
         sent.append(sbom)
-        return {"status": "new", "label": release, "mode": "full"}
+        return {"label": version.label}
 
     monkeypatch.setattr(api.Client, "upload", upload)
     monkeypatch.setenv("JOCHWACHT_API_KEY", KEY)

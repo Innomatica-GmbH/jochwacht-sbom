@@ -126,15 +126,20 @@ missing there, the run says so and lists go.sum).
 
 ### Sending it to your Jochwacht subscription
 
-With a subscription, `--send` sends the SBOM written here to Jochwacht, and
-`jochwacht-sbom status` reads the result of that version — for example as two
-steps of a CI pipeline:
+With a subscription, `--send` sends the SBOM written here to Jochwacht
+(`POST /v1/sbom-uploads` of the REST API v1), and `jochwacht-sbom status`
+reads the light of that upload — for example as two steps of a CI pipeline:
 
 ```bash
 export JOCHWACHT_API_KEY=…            # from a secret of your pipeline, never on the command line
-jochwacht-sbom . --send --yes --release 1.4.2   # writes sbom.cdx.json and sends it
-jochwacht-sbom status --wait 600                 # 0 green/yellow/waiting for a person, 1 red, 2 error
+export JOCHWACHT_PRODUCT=prd_…        # your product in the portal (its id or its name)
+jochwacht-sbom . --send --yes --release 1.4.2 --version-kind tag   # writes sbom.cdx.json and sends it
+jochwacht-sbom status --wait 600      # 0 the light, 1 a tag that must not be released, 2 error
 ```
+
+The variables of the portal's CI step work as they are: `JOCHWACHT_VERSION`
+(the label), `JOCHWACHT_VERSION_KIND`, `JOCHWACHT_COMMIT` and
+`JOCHWACHT_PURPOSE`.
 
 **What goes up.** `--send` uploads the full bill, with every field it holds:
 every component with name, version and purl, and licence, CPE and
@@ -152,22 +157,29 @@ user name is in it.
 - The key comes from `JOCHWACHT_API_KEY`, the address from `JOCHWACHT_API_URL`
   (default `https://api.jochwacht.dev`). Only https, no redirect is followed,
   the key is never printed or saved.
-- When your key reaches several products, name one with `--product` or
-  `JOCHWACHT_PRODUCT`: its name as in the portal, or its id `prd_…`. The product
-  must exist in the portal; the upload never creates one. A key can be limited
-  to some products; another product is then refused.
-- `--send` needs the release of the version you send: `--release` or
-  `JOCHWACHT_RELEASE`, at most 100 characters; a longer one is refused, never
-  shortened. Without them the collector takes the git tag exactly on the
+- `--send` needs the product: `--product` or `JOCHWACHT_PRODUCT`, its id
+  `prd_…` or its name as in the portal. The product must exist in the portal;
+  the upload never creates one (an unknown product is `404 not_found`).
+- `--send` needs the kind of the version: `--version-kind` or
+  `JOCHWACHT_VERSION_KIND`, `tag` for a release (pinned) or `branch` (the
+  version is replaced by every upload, for example `main`). The kind is never
+  guessed; only a label taken from the git tag on the current commit is a
+  `tag` without it. The commit goes along as `X-Commit`: `--commit` or
+  `JOCHWACHT_COMMIT`, else the commit of the scanned folder's `.git`.
+- `--send` needs the release of the version you send: `--release`,
+  `JOCHWACHT_RELEASE` or `JOCHWACHT_VERSION`, at most 100 characters; a longer
+  one is refused, never shortened. Without them the collector takes the git tag exactly on the
   current commit (several tags there: you name one), else the product version
   a Buildroot or Yocto build states, when it is yours and not the tool's
   default (Buildroot's own version, Yocto's PV "1.0"). The output names where
   the label came from; without any, nothing is sent. The label is the version
   in the upload; the local bill keeps the version the build states and
-  carries a differing label beside it. The same label replaces the previous
-  version of that release; a new label is a new release with a full check.
-  When the releases of your subscription are used up, the oldest fully checked
-  one goes into watch, and you get a mail.
+  carries a differing label beside it. A new label is a new version; the same
+  label of a branch is replaced by every upload; a tag in the field that gets
+  other content waits until a person confirms it in the portal (`409
+  sbom_correction_pending`, the answer names the page). Over your package's
+  uploads per product and day the SBOM counts all the same, and its TR-03183
+  check waits; the output says so.
 - Whether an upload is a new version is decided by the components alone
   (name, version, purl, CPE). A new build with the same components but other
   bytes (timestamp, serialNumber, checksums of the delivered files, patch
@@ -189,11 +201,23 @@ user name is in it.
   the scanned content, so a folder you do not control (a pull request from a
   fork, an unpacked archive) would choose it, and the same label replaces the
   previous version of that release.
+- The service takes an SBOM of up to 20 MB and 10 000 components. A file over
+  20 MB is not sent; more components are refused by the service (`422
+  sbom_too_many_components`).
 - The answer of the send is kept in `.jochwacht/last-upload.json` (without the
-  key). `status` must run in the same directory, or get `--status-href`.
-- `status` asks again while the comparison still runs (`--wait`, seconds) and
-  always prints the ready line of the answer. `--preliminary` asks for the
-  result before a person looked (Premium).
+  key). It names the light of THIS upload (`light_href`), so two pipelines on
+  one branch never read each other's light. `status` must run in the same
+  directory, or get `--status-href`; without a saved answer, `--product prd_…`
+  with `--release` asks the light of that version.
+- `status` prints the ready line of the light and asks again while the
+  version is still compared (`503 light_pending`) or the key's call limit is
+  reached (`429`), after Retry-After, until `--wait` seconds are over. Exit 0:
+  the light, green to red — with `--purpose build` it never refuses. Exit 1:
+  `--purpose release` and the version must not be released (`422
+  release_blocked`: fix before release, or a licence your rule forbids).
+  Exit 2: an error, a later upload of the version replaced this one, or still
+  compared when `--wait` is over. Without `--purpose`, a tag is asked with
+  `release` and a branch with `build`.
 - You can send your own SBOM with `curl` instead; the setup page in the portal
   shows the two lines.
 

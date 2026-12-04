@@ -22,8 +22,10 @@ from click.testing import CliRunner
 from jochwacht_sbom.cli import main
 
 _ENV = {"JOCHWACHT_API_KEY": "jw_test_" + "k" * 24}  # a stand-in, never a real key
-_ANSWER = {"status": "new", "product": "prd_1", "version": 5, "components": 1,
-           "status_href": "/api/v1/products/prd_1/sbom-versions/5/status"}
+_ANSWER = {"sbom_upload_public_id": "upl_5d0e2b9c71a4f836", "product_public_id":
+           "prd_0123456789abcdef", "label": "5", "kind": "tag", "unchanged": False,
+           "added": 1, "removed": 0, "check_deferred": False, "confirmation_pending": False,
+           "light_href": "/v1/sbom-uploads/upl_5d0e2b9c71a4f836/light"}
 
 
 def _project(tmp_path: Path) -> Path:
@@ -121,7 +123,8 @@ class TestSendConfirmsBeforePost:
         assert up.call_args[0][0] == sent
         local = _json.loads((proj / "sbom.cdx.json").read_text(encoding="utf-8"))
         copy = _json.loads(sent)
-        assert copy["metadata"]["component"]["name"] == "product"
+        # --send needs --product (X-Product); the copy names that, never the folder
+        assert copy["metadata"]["component"]["name"] == "fw"
         assert local["metadata"]["component"]["name"] == proj.resolve().name
         for doc in (local, copy):
             doc.pop("serialNumber")
