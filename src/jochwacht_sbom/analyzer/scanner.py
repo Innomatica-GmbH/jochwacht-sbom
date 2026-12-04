@@ -101,10 +101,13 @@ def collect_build_files(
     # and would inject dozens of phantom find_package hits. The
     # cache itself is read separately as the source of truth; the tree is not
     # a dependency source. Skip everything beneath such a directory.
+    from jochwacht_sbom.core import tree
+
+    tree_top = path.resolve()
     build_trees = {
         cache.parent.resolve()
         for cache in path.glob("**/CMakeCache.txt")
-        if cache.is_file()
+        if tree.inside(cache, tree_top) and tree.is_file(cache)   # #327
     }
 
     def _in_build_tree(p: Path) -> bool:

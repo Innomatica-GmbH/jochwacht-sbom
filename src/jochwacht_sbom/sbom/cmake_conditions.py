@@ -41,6 +41,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.file_limit import MAX_BUILD_FILE, note_skipped, too_large
 from jochwacht_sbom.core.log import get_logger
 
@@ -639,29 +640,45 @@ def build_cmake_context(
     (in the source tree or a nested build directory) is loaded when present.
     """
     ctx = CMakeContext()
-    if not root.is_dir():
+    if not tree.is_dir(root):
         return ctx
+    top = root.resolve()
+    seen: set[Path] = set()
 
     def _walk(current: Path, depth: int) -> None:
+        # #327: only the scanned folder. A linked folder that leads out of it
+        # is never entered, nor a linked file out of it read (a foreign
+        # CMakeCache.txt decided the build: OpenSSL 1.0.1 as required); a
+        # folder reached twice through a link inside is read once.
+        try:
+            here = current.resolve()
+        except (OSError, RuntimeError):
+            return
+        if here in seen:
+            return
+        seen.add(here)
+        if not tree.enterable(current):
+            return
         # A directory holding CMakeCache.txt IS a build tree: read the cache,
         # but never parse its generated CMakeLists/.cmake for options and do
         # not descend — those files would inject phantom find_package hits.
         cache_file = current / "CMakeCache.txt"
-        if cache_file.is_file():
-            _load_cache(cache_file, ctx.cache)
-            ctx.has_cache = True
+        if tree.is_file(cache_file) and tree.inside(cache_file, top):
+            if tree.readable(cache_file):
+                _load_cache(cache_file, ctx.cache)
+                ctx.has_cache = True
             return
-        try:
-            entries = sorted(current.iterdir())
-        except OSError:
-            return
-        for entry in entries:
+        for entry in tree.entries(current):
             name = entry.name
-            if entry.is_dir():
+            if not tree.inside(entry, top):
+                continue
+            if tree.is_dir(entry):
                 if depth >= max_depth or name.startswith(".") or name in _SKIP_DIRS:
                     continue
                 _walk(entry, depth + 1)
             elif name == "CMakeLists.txt" or name.endswith(".cmake"):
+                if not tree.readable(entry):
+                    continue
                 try:
                     if entry.stat().st_size > MAX_CMAKE_FILE or too_large(entry):
                         note_skipped(entry)

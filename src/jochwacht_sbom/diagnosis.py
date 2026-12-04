@@ -290,17 +290,29 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5) -> dict[str, int
                 return label
         return None
 
+    from jochwacht_sbom.core import tree
+
+    top = path.resolve()
+    seen: set[Path] = set()
+
     def _walk(current: Path, depth: int) -> None:
+        # #327: names of the scanned folder only; a linked folder out of it
+        # is not listed (a foreign BUILD.bazel counted as "bazel (1)").
         try:
-            entries = sorted(current.iterdir())
-        except OSError:
+            here = current.resolve()
+        except (OSError, RuntimeError):
             return
-        for entry in entries:
+        if here in seen:
+            return
+        seen.add(here)
+        for entry in tree.entries(current):
+            if not tree.inside(entry, top):
+                continue
             name = entry.name
             label = _label(name)
             if label is not None:
                 counts[label] = counts.get(label, 0) + 1
-            if not entry.is_dir() or depth >= max_depth:
+            if not tree.is_dir(entry) or depth >= max_depth:
                 continue
             if name.startswith(".") or name in DEFAULT_EXCLUDE_DIRS:
                 continue

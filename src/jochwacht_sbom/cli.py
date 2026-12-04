@@ -534,6 +534,17 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         click.get_current_context().call_on_close(
             lambda: console.print(f"[yellow]Go:[/yellow] {GO_TOOL_MISSING}", soft_wrap=True))
 
+    if stats.links_outside:
+        # #327: the tool reads only the folder it is given
+        console.print(
+            "[yellow]Not followed, a link out of the scanned folder:[/yellow] "
+            + ", ".join(fg(n) for n in stats.links_outside), soft_wrap=True)
+    if stats.unreadable_files:
+        # #327: a file or folder without permission is named, never a crash
+        console.print(
+            f"[yellow]{len(stats.unreadable_files)} file(s) or folder(s) not read, no "
+            f"permission:[/yellow] " + ", ".join(fg(n) for n in stats.unreadable_files),
+            soft_wrap=True)
     for warning in stats.build_warnings:
         # What a build directory could not prove is said, never only logged
         # (SY1), also when nothing else was found: a Yocto build behind a

@@ -17,6 +17,7 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
+from jochwacht_sbom.core import tree
 from jochwacht_sbom.sbom.scanner import Dependency
 
 #: Longest package name taken from build output; a longer "name" is no
@@ -117,14 +118,10 @@ def find_build_output(path: Path, *, max_depth: int = 5) -> tuple[list[Path], li
     def _walk(current: Path, depth: int) -> None:
         if depth > max_depth:
             return
-        try:
-            entries = sorted(current.iterdir())
-        except OSError:
-            return
-        for entry in entries:
+        for entry in tree.entries(current):
             if not _inside(entry, root):
                 continue
-            if entry.is_dir():
+            if tree.is_dir(entry):
                 if entry.name.startswith(".") or entry.name in ("sources", "host-sources"):
                     continue
                 if entry.name == "legal-info":
@@ -154,16 +151,13 @@ def find_yocto_image_folders(path: Path, *, max_depth: int = 5) -> list[Path]:
     def _walk(current: Path, depth: int) -> None:
         if depth > max_depth:
             return
-        try:
-            entries = sorted(current.iterdir())
-        except OSError:
-            return
+        entries = tree.entries(current)
         if current.parent.name == "images" and current.parent.parent.name == "deploy" \
-                and any(e.name.endswith(".testdata.json") and e.is_file()
+                and any(e.name.endswith(".testdata.json") and tree.is_file(e)
                         and not e.is_symlink() for e in entries):
             found.append(current)
         for entry in entries:
-            if not _inside(entry, root) or not entry.is_dir() or entry.is_symlink():
+            if not _inside(entry, root) or not tree.is_dir(entry) or entry.is_symlink():
                 continue
             if entry.name.startswith(".") or entry.name in ("sources", "host-sources",
                                                              "legal-info"):

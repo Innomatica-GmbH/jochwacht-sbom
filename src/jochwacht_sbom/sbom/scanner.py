@@ -42,7 +42,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 from jochwacht_sbom import filenames as file_names
-from jochwacht_sbom.core import xmlsafe
+from jochwacht_sbom.core import tree, xmlsafe
 from jochwacht_sbom.core.file_limit import MAX_BUILD_FILE, note_skipped, too_large
 from jochwacht_sbom.core.log import get_logger
 from jochwacht_sbom.core.xmlsafe import Element, ParseError
@@ -2479,12 +2479,20 @@ def _readable(file: Path, root: Path) -> bool:
     """Whether the walk may read *file*: inside *root* with links resolved,
     a regular file, at most MAX_LOCKFILE bytes. An oversized file is named."""
     if not _inside_root(file, root):
+        if root is not None and file.is_symlink():
+            try:
+                rel = (file.parent.resolve().relative_to(root) / file.name).as_posix()
+            except (OSError, ValueError):
+                rel = file.name
+            tree.note_link_outside(rel)
         return False
     try:
         st = file.stat()
     except OSError:
         return False
     if not stat_mod.S_ISREG(st.st_mode):
+        return False
+    if not tree.readable(file):             # named in the closing output (#327)
         return False
     if st.st_size > MAX_LOCKFILE or too_large(file):
         note_skipped(file)                  # named once, counted by the collector
@@ -2783,11 +2791,13 @@ def scan_directory_recursive(
         if resolved in seen_dirs or resolved in skipped:
             return
         seen_dirs.add(resolved)
+        if not tree.enterable(current):
+            return
 
         # A directory holding CMakeCache.txt is a build tree — its generated
         # CMakeLists/.cmake would inject phantom find_package hits. Its cache
         # is already folded into cmake_ctx; do not scan or descend into it.
-        if (current / "CMakeCache.txt").is_file() and current != path:
+        if tree.is_file(current / "CMakeCache.txt") and current != path:
             return
 
         # Scan this directory (FPGA sweep off — this walk visits every dir)
@@ -2815,16 +2825,21 @@ def scan_directory_recursive(
             return
 
         # Recurse into subdirectories
-        try:
-            entries = sorted(current.iterdir())
-        except OSError:
-            return
-        for entry in entries:
-            if not entry.is_dir():
-                continue
+        for entry in tree.entries(current):
             # A linked directory that resolves outside the tree is not
-            # entered (the walk is the default since block 8).
+            # entered (the walk is the default since block 8), and asked
+            # about without leaving it (#327: is_dir() raised on /run/...).
             if not _inside_root(entry, tree_root):
+                # a folder link out is named; a file link only where a
+                # reader would have read it (_readable) — an unpacked rootfs
+                # holds dozens of absolute file links (bin/awk, etc/localtime)
+                if entry.is_symlink() and tree.is_dir(entry):
+                    try:
+                        tree.note_link_outside(entry.relative_to(path).as_posix())
+                    except ValueError:
+                        tree.note_link_outside(entry.name)
+                continue
+            if not tree.is_dir(entry):
                 continue
             # Skip hidden dirs, build-output dirs, VCS dirs, and ignores
             name = entry.name

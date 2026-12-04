@@ -122,6 +122,11 @@ libraries, and `go list`, which runs offline — it reads only your local Go
 module cache and never downloads a module or a toolchain (when something is
 missing there, the run says so).
 
+**Only the folder you give it.** A link that leads out of the scanned folder
+is not followed, and the run names it ("Not followed, a link out of the
+scanned folder: var/run"). A file or folder you may not read is named as not
+read; the run goes on.
+
 **Go: the built modules.** With Go installed, the bill holds the modules
 `go list -deps` names for the build, one version each. Without Go, a
 `vendor/modules.txt` is the list. Without either, the bill holds the
