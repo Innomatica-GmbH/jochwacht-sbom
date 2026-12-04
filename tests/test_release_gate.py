@@ -64,8 +64,42 @@ def test_the_binary_and_the_wheel_are_built_from_the_locks() -> None:
     assert "pip install --require-hashes -r ci/release/build.txt" in wheel
     assert "python -m build --no-isolation" in wheel
     assert "binary_sbom.py" in binary and '"$BIN.cdx.json.sha256"' in binary
-    release = jobs["binary"]["steps"][-1]["with"]["files"]
+    assert jobs["binary"]["steps"][-1]["with"]["path"] == "dist/jochwacht-sbom-*"
+    assert jobs["release"]["needs"] == "binary"
+    release = jobs["release"]["steps"][-1]["with"]["files"]
     assert release == "dist/jochwacht-sbom-*"            # binary, SBOM and both .sha256
+
+
+def test_a_binary_for_x86_64_and_for_aarch64() -> None:
+    """#320: ARM build hosts get a standalone binary too, each built on its
+    own architecture and checked against the wheel there."""
+    binary = _workflow("publish.yml")["jobs"]["binary"]
+    assert binary["strategy"]["matrix"]["include"] == [
+        {"runner": "ubuntu-22.04", "arch": "x86_64"},
+        {"runner": "ubuntu-22.04-arm", "arch": "aarch64"}]
+    assert binary["runs-on"] == "${{ matrix.runner }}"
+    runs = _runs(binary)
+    assert "BIN=jochwacht-sbom-$VERSION-linux-${{ matrix.arch }}" in runs
+    assert 'python ci/release/same_bill.py "dist/$BIN" jochwacht-sbom' in runs
+    # only the release job may write the release
+    assert binary["permissions"] == {"contents": "read"}
+
+
+def test_same_bill_finds_a_difference(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    fake = tmp_path / "other"
+    fake.write_text("#!/bin/sh\nfor a; do :; done\n"
+                    'printf \'{"metadata":{},"components":[{"name":"x"}]}\' > "$3"\n',
+                    encoding="utf-8")
+    fake.chmod(0o755)
+    real = Path(sys.executable).with_name("jochwacht-sbom")
+    if sys.platform == "win32" or not real.exists():
+        pytest.skip("needs the installed tool and a POSIX shell")
+    res = subprocess.run([sys.executable, str(RELEASE / "same_bill.py"), str(fake), str(real)],
+                         capture_output=True, text=True, check=False)
+    assert res.returncode == 1 and "differs from the wheel's" in res.stderr
 
 
 def test_ci_dry_runs_the_gate_on_a_vulnerable_lock() -> None:
@@ -205,7 +239,8 @@ def test_a_module_of_no_distribution_fails(tmp_path: Path) -> None:
 
 def test_the_readme_says_where_the_binary_sbom_is() -> None:
     readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-    assert "`jochwacht-sbom-<version>-linux-x86_64.cdx.json`" in readme
+    assert ("`jochwacht-sbom-<version>-linux-x86_64.cdx.json` and "
+            "`jochwacht-sbom-<version>-linux-aarch64.cdx.json`") in readme
 
 
 @pytest.mark.parametrize("workflow", ["publish.yml", "publish-placeholder.yml", "tests.yml"])
