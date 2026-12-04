@@ -40,11 +40,15 @@ from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
     is_test_material_part,
+    is_version_range,
     scan_directory_recursive,
 )
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from jochwacht_sbom.sbom.markers import TargetEnv
+
+#: Lockfiles that state a checksum per package which no reader takes over yet.
+CHECKSUMS_NOT_READ = frozenset({"Cargo.lock", "yarn.lock", "pnpm-lock.yaml", "go.sum"})
 
 #: Deterministic pipeline tiers that need no tooling on the host.
 _DEFAULT_TIERS = frozenset({2, 4})
@@ -642,6 +646,7 @@ def collect_components(
                 local_license=dep.license or "",
                 local_license_origin=dep.license_origin if dep.license else "",
                 local_hashes=dict(dep.hashes),
+                local_file_hashes=dep.file_hashes,
                 source_type=dep.source_kind or "build-file",
                 tier=_LOCKFILE_TIER,
                 confidence=_MANIFEST_CONFIDENCE,
@@ -708,6 +713,7 @@ def collect_components(
             local_license=dep.license or "",
             local_license_origin=dep.license_origin if dep.license else "",
             local_hashes=dict(dep.hashes),
+            local_file_hashes=dep.file_hashes,
             source_type="manifest" if is_floor else "lockfile",
             tier=_LOCKFILE_TIER,
             confidence=_MANIFEST_CONFIDENCE if is_floor else _LOCKFILE_CONFIDENCE,
@@ -765,6 +771,12 @@ def collect_components(
             continue
         if _is_parser_noise(pdep.name, pdep.version, pdep.ecosystem):
             continue
+        # A range is no version (0.22.0-b, Kuma: ts-node "^10.9.1" from a
+        # package.json without lockfile): the version stays empty, the range
+        # is the property jochwacht:declared-range.
+        declared = ""
+        if is_version_range(pdep.version):
+            declared, pdep.version = pdep.version.strip(), ""
         key = (_identity(pdep.name), pdep.version)
         if key in merged:
             continue
@@ -793,6 +805,7 @@ def collect_components(
             name=pdep.name,
             version=pdep.version,
             ecosystem=pdep.ecosystem,
+            declared_range=declared,
             source_type=pdep.detection_method or "build-file",
             tier=pdep.tier,
             confidence=pdep.confidence,
@@ -896,7 +909,12 @@ def collect_components(
     else:
         lifecycle = ""
 
+    # Lockfiles that state checksums the readers do not take over (0.22.0-a).
+    unread_sums = {p.name for p in manifest_files} & CHECKSUMS_NOT_READ
+    if any((p.parent / "go.sum").is_file() for p in manifest_files if p.name == "go.mod"):
+        unread_sums.add("go.sum")
     stats = CheckStats(
+        checksums_not_read=sorted(unread_sums),
         build_files_scanned=len(
             {p.resolve() for p, _kind in build_files} | {p.resolve() for p in manifest_files}
         ),

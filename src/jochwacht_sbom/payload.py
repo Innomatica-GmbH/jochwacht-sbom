@@ -94,6 +94,8 @@ class CheckComponent(BaseModel):
     local_cpe: str = Field(default="", exclude=True)
     #: Checksums a lockfile states (#319), CycloneDX algorithm → hex.
     local_hashes: dict[str, str] = Field(default_factory=dict, exclude=True)
+    #: Checksums stated per file only (several wheels, no sdist). Local only.
+    local_file_hashes: int = Field(default=0, exclude=True)
     patches: list[dict[str, Any]] = Field(default_factory=list, exclude=True)
     delivered_files: list[Any] = Field(default_factory=list, exclude=True)
     delivered_image: Any = Field(default=None, exclude=True)
@@ -173,6 +175,9 @@ class CheckStats(BaseModel):
     go_tool_missing: bool = Field(default=False, exclude=True)
     #: A composer.json was read without composer.lock (#372). Local only.
     composer_lock_missing: bool = Field(default=False, exclude=True)
+    #: Read files that state checksums this collector does not take over
+    #: (0.22.0-a): the output must not say the project states none. Local only.
+    checksums_not_read: list[str] = Field(default_factory=list, exclude=True)
 
 
 class CheckPayload(BaseModel):
