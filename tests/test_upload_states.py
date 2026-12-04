@@ -154,6 +154,48 @@ def test_confirmation_pending_keeps_the_exit_code_of_the_old_409(
     assert "Replaced" not in out and "4 added" not in out
 
 
+def test_the_same_content_as_the_waiting_correction_still_waits_for_the_portal(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Addendum of 04.12.2026 (1): a send equal to the waiting correction gets
+    its own upl_…; the status says unchanged and confirmation_pending. The
+    waiting confirmation decides: exit 1 with the portal, not "nothing new"."""
+    res, _, _ = _send(tmp_path, monkeypatch, accepted(api.INGESTING),
+                      [(200, status_body(api.INGESTED, unchanged=True,
+                                         confirmation_pending=True, added=0, removed=0))])
+    out = " ".join(res.output.split())
+    assert res.exit_code == 1
+    assert "waits for a person to confirm it in the portal" in out and PORTAL in out
+    assert "the same content as the SBOM in force" not in out
+
+
+@pytest.mark.parametrize("reason", ["product_archived", "version_withdrawn",
+                                    "version_kind_conflict", "monitoring_ended",
+                                    "interrupted", "internal_error"])
+def test_every_failure_reason_of_the_list_is_exit_3_with_its_code(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    """Addendum of 04.12.2026 (2, 3): the closed list of failure_reason, among
+    them ``interrupted`` (10 min ingesting); the tool names the code and the
+    service's detail and branches on none."""
+    res, _, _ = _send(tmp_path, monkeypatch, accepted(api.INGESTING),
+                      [(200, status_body(api.INGESTING)),
+                       (200, status_body(api.INGEST_FAILED, failure_reason=reason))])
+    out = " ".join(res.output.split())
+    assert res.exit_code == 3
+    assert f"Ingest failed ({reason}): Jochwacht accepted the SBOM" in out
+    assert "None" not in out
+
+
+def test_an_interrupted_ingest_found_by_status_is_exit_3(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The send gave up waiting; ``status`` later finds the upload interrupted."""
+    res, _ = _status(tmp_path, monkeypatch, accepted(api.INGESTING),
+                     [(200, status_body(api.INGEST_FAILED, failure_reason="interrupted",
+                                        detail="Send the SBOM again."), {})])
+    assert res.exit_code == 3
+    assert res.stdout.startswith("Ingest failed (interrupted)")
+    assert "Send the SBOM again." in res.stdout
+
+
 def test_ingest_failed_is_exit_3_with_the_code_and_the_detail(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     res, _, _ = _send(tmp_path, monkeypatch, accepted(api.INGESTING),
