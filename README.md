@@ -134,6 +134,16 @@ up. The root of the bill is the project your `package.json` names, with its
 version and licence, not the folder. The bill holds no dependency graph; the
 run says so, and says how many components lack a licence or a checksum.
 
+**An incomplete bill says so.** A lockfile the tool cannot understand
+(broken JSON, TOML or YAML) is named in the last line of the run: "Bill
+incomplete: … not read or not understood, what they hold is not in the
+bill", with the file and the reason; the run never calls an empty result
+"plausible" then. `-r FILE` in a requirements file is followed as pip does,
+inside the scanned folder; a file named as development material
+(`dev.txt`, `requirements-test.txt`) gives excluded components beside
+production ones. A `pnpm-lock.yaml` with two documents is read; the first,
+pnpm's own environment, is not the product.
+
 **Go: the built modules.** With Go installed, the bill holds the modules
 `go list -deps` names for the build, one version each. Without Go, a
 `vendor/modules.txt` is the list. Without either, the bill holds the

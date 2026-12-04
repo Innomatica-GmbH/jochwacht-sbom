@@ -12,6 +12,8 @@ bill (OpenSSL 1.0.1 as required), and an unpacked Debian rootfs with
 - :func:`is_dir` / :func:`is_file`: without an exception.
 - :func:`note_unreadable` / :func:`unreadable_names`: what could not be read,
   for the closing output (names only, never paths).
+- :func:`note_not_understood` / :func:`not_understood`: files a reader could
+  not understand (#300), for the closing output.
 """
 
 from __future__ import annotations
@@ -65,6 +67,27 @@ def note_unreadable(path: Path) -> None:
 def reset_unreadable() -> None:
     _UNREADABLE.clear()
     _LINKS_OUT.clear()
+    _NOT_UNDERSTOOD.clear()
+
+
+#: Resolved path → (path as given, why) of a file a reader could not
+#: understand (#300): broken JSON, TOML or YAML, a top level of the wrong
+#: kind. The bill lacks what it holds; the run says so at the end.
+_NOT_UNDERSTOOD: dict[str, tuple[Path, str]] = {}
+
+
+def note_not_understood(path: Path, why: str) -> None:
+    """Record *path* as read but not understood; named once per run."""
+    try:
+        key = str(path.resolve())
+    except (OSError, RuntimeError):
+        key = str(path)
+    _NOT_UNDERSTOOD.setdefault(key, (path, why))
+
+
+def not_understood() -> list[tuple[Path, str]]:
+    """The files no reader understood, in the order of their paths."""
+    return [_NOT_UNDERSTOOD[k] for k in sorted(_NOT_UNDERSTOOD)]
 
 
 #: Links in the scanned folder that lead out of it, relative, not followed.

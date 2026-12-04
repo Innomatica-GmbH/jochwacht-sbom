@@ -311,6 +311,19 @@ def _build_part(entry: Path) -> str:
     return ""
 
 
+def _not_understood_files(root: Path) -> list[str]:
+    """#300: the files no reader understood, relative to the scanned folder,
+    each with its reason; control characters removed (a file's text)."""
+    out: list[str] = []
+    for where, why in tree.not_understood():
+        try:
+            shown = where.relative_to(root).as_posix()
+        except ValueError:
+            shown = where.name
+        out.append(strip_control_chars(f"{shown} ({why})" if why else shown))
+    return out
+
+
 def _root_package_json(path: Path) -> list[str]:
     """[name, version, licence] of the scanned folder's own package.json
     (#319: the root of the bill is the project, not the folder's name); [] when
@@ -929,6 +942,7 @@ def collect_components(
         composer_lock_missing=composer_lock_missing,
         oversized_files=file_limit.skipped_names(),
         unreadable_files=tree.unreadable_names(),
+        not_understood_files=_not_understood_files(path),
         links_outside=tree.links_outside(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,

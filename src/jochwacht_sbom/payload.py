@@ -122,6 +122,9 @@ class CheckStats(BaseModel):
     #: NAMES of files and folders the user may not read (#327), each once.
     #: Local only: shown to the customer, never sent.
     unreadable_files: list[str] = Field(default_factory=list, exclude=True)
+    #: Files a reader could not understand (#300), relative to the scanned
+    #: folder, with the reason: the bill lacks what they hold. Local only.
+    not_understood_files: list[str] = Field(default_factory=list, exclude=True)
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)
