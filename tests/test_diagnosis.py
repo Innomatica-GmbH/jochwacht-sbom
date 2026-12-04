@@ -159,10 +159,10 @@ class TestReaderCrash:
     ) -> None:
         proj = _secret_project(tmp_path)
 
-        def _boom(**kwargs: object) -> None:
+        def _boom(*args: object, **kwargs: object) -> None:
             raise RuntimeError(_SECRET_KEY)
 
-        monkeypatch.setattr(check_cli, "build_payload", _boom)
+        monkeypatch.setattr(check_cli, "write_cyclonedx", _boom)
         monkeypatch.delenv(diagnosis.TRACEBACK_ENV, raising=False)
         res = CliRunner().invoke(check_cli.main, [str(proj)])
         assert res.exit_code == 1, res.output
@@ -183,10 +183,10 @@ class TestReaderCrash:
     ) -> None:
         proj = _secret_project(tmp_path)
 
-        def _boom(**kwargs: object) -> None:
+        def _boom(*args: object, **kwargs: object) -> None:
             raise RuntimeError("dev wants the trace")
 
-        monkeypatch.setattr(check_cli, "build_payload", _boom)
+        monkeypatch.setattr(check_cli, "write_cyclonedx", _boom)
         monkeypatch.setenv(diagnosis.TRACEBACK_ENV, "1")
         res = CliRunner().invoke(check_cli.main, [str(proj)])
         assert isinstance(res.exception, RuntimeError)

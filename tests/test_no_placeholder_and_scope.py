@@ -39,23 +39,26 @@ def _project(tmp_path: Path) -> Path:
 class TestNoPlaceholderVoucher:
     """93a — ein leeres Feld ist die Wahrheit: es wurde kein Code angegeben."""
 
-    def test_the_written_payload_carries_no_placeholder(self, tmp_path: Path) -> None:
-        # The payload is no longer sent (--send sends the SBOM since
-        # 12.11.2026); it is still written with --output.
+    def test_the_written_file_carries_no_placeholder(self, tmp_path: Path) -> None:
+        # #317: --output writes the SBOM --send uploads; the free report's
+        # payload with its voucher field is gone.
         proj = _project(tmp_path)
         out = tmp_path / "payload.json"
         res = CliRunner().invoke(main, [str(proj), "--output", str(out)])
         assert res.exit_code == 0, res.output
-        payload = json.loads(out.read_text(encoding="utf-8"))
-        assert payload["voucher"] == "", payload["voucher"]
+        doc = json.loads(out.read_text(encoding="utf-8"))
+        assert doc["bomFormat"] == "CycloneDX"
+        assert "voucher" not in out.read_text(encoding="utf-8")
+        assert "DRY-RUN" not in out.read_text(encoding="utf-8")
 
-    def test_a_voucher_still_reaches_the_written_payload(self, tmp_path: Path) -> None:
+    def test_a_voucher_changes_nothing_and_says_so(self, tmp_path: Path) -> None:
         proj = _project(tmp_path)
         out = tmp_path / "payload.json"
         res = CliRunner().invoke(main, [str(proj), "--output", str(out),
                                         "--voucher", "PARTNER-2026"])
         assert res.exit_code == 0, res.output
-        assert json.loads(out.read_text(encoding="utf-8"))["voucher"] == "PARTNER-2026"
+        assert "PARTNER-2026" not in out.read_text(encoding="utf-8")
+        assert "--voucher belonged to the free report" in " ".join(res.output.split())
 
     def test_the_dry_run_output_carries_no_placeholder_either(
         self, tmp_path: Path,
@@ -145,13 +148,19 @@ class TestNoComponentLeavesWithoutAScope:
         return p
 
     def _components(self, tmp_path: Path) -> list:
-        from jochwacht_sbom.payload import CheckPayload
+        """The components of what leaves the house (--output writes the upload)."""
+        from types import SimpleNamespace
 
         proj = self._three_paths(tmp_path)
         out = tmp_path / "payload.json"
         res = CliRunner().invoke(main, [str(proj), "--output", str(out)])
         assert res.exit_code == 0, res.output
-        return list(CheckPayload.model_validate_json(out.read_text(encoding="utf-8")).components)
+        comps = json.loads(out.read_text(encoding="utf-8"))["components"]
+        return [SimpleNamespace(
+            name=c["name"], scope=c.get("scope", ""),
+            source_type=next((p["value"] for p in c.get("properties", [])
+                              if p["name"].endswith("detected-by")), ""))
+            for c in comps]
 
     def test_a_tier4_regex_hit_without_condition_becomes_optional(
         self, tmp_path: Path,
