@@ -12,6 +12,11 @@ declares it:
 - ``Cargo.toml`` → ``[package].name`` (cargo)
 - ``CMakeLists.txt`` → the first ``project(<name> …)`` command (cmake)
 - ``go.mod`` → ``module <path>`` (golang)
+- every ``pom.xml`` of the tree → ``<groupId>/<artifactId>`` (maven, #431):
+  the modules of a multi-module build are the project, not its dependencies
+  (dcm4che dd6f352: 89 of its own modules stood as dependencies without a
+  version). The groupId is the pom's own or its parent's; a ``${…}`` in
+  either gives no name.
 
 Never the folder name: it says where a checkout lives, not what the project
 is called. Never a fuzzy match: the comparison (:func:`is_own`) is exact, up
@@ -27,16 +32,19 @@ Shared file: the open collector carries a generated copy (ci/sync-twin.py).
 from __future__ import annotations
 
 import json
+import os
 import re
 import stat
 import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from jochwacht_sbom.core import xmlsafe
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from pathlib import Path
 
 #: Larger root files are no project declaration we read.
 MAX_FILE = 1024 * 1024
@@ -46,6 +54,11 @@ _CMAKE_PROJECT = re.compile(r"^[ \t]*project[ \t]*\([ \t\r\n]*([A-Za-z0-9_.+-]+)
                             re.IGNORECASE | re.MULTILINE)
 _GO_MODULE = re.compile(r"^[ \t]*module[ \t]+(\S+)", re.MULTILINE)
 _BRACKET_OPEN = re.compile(r"\[(=*)\[")
+#: A Maven tree's own modules (#431): at most this many pom.xml files, this
+#: deep below the scanned folder; build output and hidden folders not walked.
+MAX_POMS = 5000
+MAX_POM_DEPTH = 12
+_POM_SKIP = frozenset({"node_modules", "target", "build"})
 
 
 def _read(path: Path, root: Path) -> str:
@@ -155,7 +168,48 @@ def declared_project_identities(path: Path) -> frozenset[tuple[str, str]]:
         if m:
             ids.add((m.group(1), "golang"))
 
+    ids.update((module, "maven") for module in maven_modules(path))
     return frozenset((n, e) for n, e in ids if n)
+
+
+def _pom_module(text: str) -> str:
+    """``<groupId>/<artifactId>`` a pom.xml declares for itself, or ""."""
+    try:
+        root = xmlsafe.fromstring(text, what="pom.xml")   # no DOCTYPE, no entities
+    except Exception:  # noqa: BLE001 — a broken pom declares nothing
+        return ""
+    ns = root.tag.split("}", 1)[0] + "}" if root.tag.startswith("{") else ""
+
+    def child(node: Any, tag: str) -> str:
+        el = node.find(f"{ns}{tag}") if node is not None else None
+        return (el.text or "").strip() if el is not None else ""
+
+    artifact = child(root, "artifactId")
+    group = child(root, "groupId") or child(root.find(f"{ns}parent"), "groupId")
+    if not group or not artifact or "$" in group + artifact:
+        return ""
+    return f"{group}/{artifact}"
+
+
+def maven_modules(path: Path) -> frozenset[str]:
+    """The modules of the Maven tree in *path*: what each ``pom.xml`` below
+    it (links not followed) declares for itself."""
+    root = path.resolve()
+    out: set[str] = set()
+    poms = 0
+    for folder, dirs, files in os.walk(root):
+        depth = len(os.path.relpath(folder, root).split(os.sep)) if folder != str(root) else 0
+        dirs[:] = [] if depth >= MAX_POM_DEPTH else sorted(
+            d for d in dirs if not d.startswith(".") and d not in _POM_SKIP)
+        if "pom.xml" not in files:
+            continue
+        poms += 1
+        if poms > MAX_POMS:
+            break
+        module = _pom_module(_read(Path(folder) / "pom.xml", root))
+        if module:
+            out.add(module)
+    return frozenset(out)
 
 
 def declared_project_names(path: Path) -> frozenset[str]:
@@ -169,6 +223,8 @@ def _key(name: str, ecosystem: str) -> str:
         return re.sub(r"[-_.]+", "-", name).lower()     # PEP 503
     if ecosystem == "cargo":
         return name.lower().replace("-", "_")
+    if ecosystem == "maven":                         # group:artifact = group/artifact
+        return name.replace(":", "/", 1).casefold()
     return name.casefold()
 
 

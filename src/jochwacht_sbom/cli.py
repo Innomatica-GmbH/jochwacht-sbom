@@ -708,9 +708,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         f"in {stats.build_files_scanned} build files."
     )
     if stats.own_project_entries:
+        own = stats.own_project_entries
+        # #431: a multi-module Maven tree names dozens (dcm4che: 90) — the
+        # number and the first names, never a screen of them
+        shown = ", ".join(own) if len(own) <= 5 else (
+            f"{len(own)} entries ({', '.join(own[:3])} and {len(own) - 3} more)")
         console.print(
-            "[dim]Not counted as a component, the project itself: "
-            f"{fg(', '.join(stats.own_project_entries))}[/dim]",
+            f"[dim]Not counted as a component, the project itself: {fg(shown)}[/dim]",
             soft_wrap=True,
         )
     if conditional:

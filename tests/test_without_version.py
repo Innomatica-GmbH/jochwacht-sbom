@@ -49,7 +49,9 @@ def test_an_unresolved_maven_property_is_no_version(tmp_path: Path) -> None:
         assert _declared(comps[name]) == prop
     assert not any("$" in json.dumps(c.get("version", "")) or "$" in c["purl"]
                    for c in comps.values())
-    assert "Without a version: 7 of 7 component(s); 5 with a property the pom.xml does " \
+    # dcm4che-core is a module of this tree: the project itself (#431)
+    assert "the project itself: org.dcm4che/dcm4che-core" in out
+    assert "Without a version: 6 of 6 component(s); 4 with a property the pom.xml does " \
            "not set" in out
     assert "a parent POM is not read" in out
 
