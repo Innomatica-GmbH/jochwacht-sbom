@@ -96,8 +96,9 @@ jochwacht-sbom .                     # reads your build, writes sbom.cdx.json
                                     # — and transmits NOTHING
 ```
 
-You now have your own CycloneDX SBOM. An existing `sbom.cdx.json` is never
-silently overwritten.
+You now have your own CycloneDX SBOM. A second run replaces the
+`sbom.cdx.json` this tool wrote and says so ("previous run replaced"); a file
+of that name the tool did not write is left untouched (exit 1).
 
 The standalone Linux binary has its own SBOM — Python and every library
 bundled into it, from version 0.21.0 on: it is attached to each GitHub release
