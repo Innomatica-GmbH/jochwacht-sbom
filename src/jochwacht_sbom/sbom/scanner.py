@@ -196,6 +196,13 @@ class Dependency(BaseModel):
     #: component (e.g. ``vcpkg-port-version``): kept apart from the version,
     #: so a version stays comparable.
     properties: dict[str, str] = Field(default_factory=dict)
+    #: True when the same component was shipped (or optional) in one place
+    #: and test/dev material in another, and the stronger role was kept (#318).
+    #: Counted for the output; never uploaded.
+    scope_raised: bool = Field(default=False, exclude=True)
+    #: npm folder names this package was installed under (aliases,
+    #: overrides), one per lockfile entry, merged copies included (#318).
+    aliases: list[str] = Field(default_factory=list, exclude=True)
 
 
 def _make_purl(ecosystem: str, name: str, version: str) -> str:
@@ -1150,6 +1157,14 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
             # Extract name from path: "node_modules/@scope/name" → "@scope/name"
             parts = pkg_path.split("node_modules/")
             name = parts[-1] if parts else pkg_path
+            # #318: the folder name is what the project calls the package;
+            # "name" is the package installed there — an alias
+            # ("string-width-cjs" → string-width) or an override
+            # ("@azure/identity": "npm:useless-module@1.0.0").
+            real = info.get("name")
+            alias = ""
+            if isinstance(real, str) and real and real != name:
+                alias, name = name, real
             # More than one "node_modules/" = a nested copy another
             # package pins for itself (position in the tree,
             # not the name, decides what a declaration compares against).
@@ -1171,17 +1186,28 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
                     purl=_make_purl("npm", name, version),
                     scope=scope,
                     nested=nested,
+                    properties={"npm-alias": alias} if alias else {},
+                    aliases=[alias] if alias else [],
                 ))
     else:
         # v1 fallback: "dependencies" dict
         for name, info in data.get("dependencies", {}).items():
-            version = info.get("version", "")
+            if not isinstance(info, dict):
+                continue
+            version = str(info.get("version", ""))
+            alias = ""
+            if version.startswith("npm:"):         # "npm:string-width@4.2.3"
+                real, _, version = version[4:].rpartition("@")
+                if real and real != name:
+                    alias, name = name, real
             if name and version:
                 deps.append(Dependency(
                     name=name,
                     version=version,
                     ecosystem="npm",
                     purl=_make_purl("npm", name, version),
+                    properties={"npm-alias": alias} if alias else {},
+                    aliases=[alias] if alias else [],
                 ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -2634,14 +2660,8 @@ def scan_directory(
             filtered.append(dep)
         all_deps = filtered
 
-    # Deduplicate by (name, version, ecosystem)
-    seen: set[tuple[str, str, str]] = set()
-    unique: list[Dependency] = []
-    for dep in all_deps:
-        key = (dep.name, dep.version, dep.ecosystem)
-        if key not in seen:
-            seen.add(key)
-            unique.append(dep)
+    # Deduplicate by (name, version, ecosystem), the stronger role kept
+    unique = merge_same(all_deps)
 
     logger.info("Total: %d unique dependencies in %s", len(unique), path)
     return unique
@@ -2694,6 +2714,42 @@ def _is_ignored(rel_path: str, name: str, patterns: list[str]) -> bool:
         fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(rel_path, pat)
         for pat in patterns
     )
+
+
+def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
+    """One entry per (name, version, ecosystem), first found first; a later
+    copy with a stronger role raises the kept one's role (#318)."""
+    seen: dict[tuple[str, str, str], Dependency] = {}
+    unique: list[Dependency] = []
+    for dep in all_deps:
+        # NuGet ids are case-insensitive: Newtonsoft.Json and newtonsoft.json
+        # from two project files are ONE component.
+        name_key = dep.name.lower() if dep.ecosystem == "nuget" else dep.name
+        key = (name_key, dep.version, dep.ecosystem)
+        kept = seen.get(key)
+        if kept is None:
+            seen[key] = dep
+            unique.append(dep)
+            continue
+        kept.aliases.extend(dep.aliases)
+        if "npm-alias" in kept.properties:
+            if "npm-alias" not in dep.properties:
+                del kept.properties["npm-alias"]   # installed under its own name too
+            else:
+                kept.properties["npm-alias"] = ", ".join(sorted(set(kept.aliases)))
+        if _SCOPE_RANK.get(dep.scope, 2) > _SCOPE_RANK.get(kept.scope, 2):
+            # #318: shipped in one place, dev copy or test material in another
+            # (uptime-kuma: buffer 6.0.3 under bl/ shipped, elsewhere dev) —
+            # what ships in any place ships.
+            kept.scope, kept.scope_reason = dep.scope, dep.scope_reason
+            kept.markers, kept.marker_note = dep.markers, dep.marker_note
+            kept.scope_raised = True
+    return unique
+
+
+#: The stronger role wins when one component is found twice: shipped
+#: ("" counts as shipped, the default below) over optional over excluded.
+_SCOPE_RANK = {"excluded": 0, "optional": 1, "required": 2, "": 2}
 
 
 def prefer_locked(deps: list[Dependency]) -> list[Dependency]:
@@ -2860,16 +2916,7 @@ def scan_directory_recursive(
     # Manifest floors lose against resolved versions across the whole tree,
     # then deduplicate across all directories.
     all_deps = prefer_locked(all_deps)
-    seen: set[tuple[str, str, str]] = set()
-    unique: list[Dependency] = []
-    for dep in all_deps:
-        # NuGet ids are case-insensitive: Newtonsoft.Json and newtonsoft.json
-        # from two project files are ONE component.
-        name_key = dep.name.lower() if dep.ecosystem == "nuget" else dep.name
-        key = (name_key, dep.version, dep.ecosystem)
-        if key not in seen:
-            seen.add(key)
-            unique.append(dep)
+    unique = merge_same(all_deps)
 
     # Every component carries a scope (Befund 81, nachgezogen aus der Suite).
     # Until now only test material was stamped ("excluded") and everything
