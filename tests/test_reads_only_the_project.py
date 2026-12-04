@@ -12,21 +12,23 @@ readers run on a project whose links lead to a folder full of build files.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
 
 from jochwacht_sbom.cli import main
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 posix_only = pytest.mark.skipif(sys.platform == "win32" or not hasattr(os, "symlink"),
                                 reason="POSIX links and permissions")
-not_root = pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
-                              reason="root reads every file")
 
 CMAKE = """cmake_minimum_required(VERSION 3.16)
 project(app C)
@@ -75,42 +77,65 @@ def test_a_link_to_a_foreign_cmake_cache_changes_nothing(tmp_path: Path) -> None
     assert [c["scope"] for c in openssl] == ["optional"]
 
 
+def _locked(monkeypatch: pytest.MonkeyPatch, *locked: Path) -> None:
+    """*locked* cannot be read or listed, as without permission — also when
+    the tests run as root, where chmod 0 locks nothing (suite CI, PR #433):
+    os.access says no, listing and opening raise PermissionError."""
+    keys = {str(p.resolve()) for p in locked}
+
+    def hit(where: Any) -> bool:
+        try:
+            return str(Path(os.fsdecode(where)).resolve()) in keys
+        except (TypeError, ValueError, OSError):
+            return False
+
+    access, listing, opening = os.access, Path.iterdir, io.open
+
+    def fake_access(path: Any, mode: int, *args: Any, **kw: Any) -> bool:
+        return False if hit(path) else access(path, mode, *args, **kw)
+
+    def fake_iterdir(self: Path) -> Iterator[Path]:
+        if hit(self):
+            raise PermissionError(13, "Permission denied", str(self))
+        return listing(self)
+
+    def fake_open(file: Any, *args: Any, **kw: Any) -> Any:
+        if hit(file):
+            raise PermissionError(13, "Permission denied", str(file))
+        return opening(file, *args, **kw)
+
+    monkeypatch.setattr(os, "access", fake_access)
+    monkeypatch.setattr(Path, "iterdir", fake_iterdir)
+    monkeypatch.setattr(io, "open", fake_open)
+
+
 @posix_only
-@not_root
-def test_a_rootfs_with_a_link_to_an_unreadable_folder_runs_through(tmp_path: Path) -> None:
+def test_a_rootfs_with_a_link_to_an_unreadable_folder_runs_through(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = tmp_path / "run"
     (run / "cloud-init" / "share").mkdir(parents=True)
-    (run / "cloud-init" / "share").chmod(0)
-    try:
-        rootfs = tmp_path / "rootfs"
-        (rootfs / "var").mkdir(parents=True)
-        (rootfs / "var" / "run").symlink_to(run, target_is_directory=True)
-        (rootfs / "CMakeLists.txt").write_text("project(r C)\n", encoding="utf-8")
-        res = _run(rootfs)
-        assert res.exit_code == 0, res.output
-        assert "internal error" not in res.output
-        assert "Not followed, a link out of the scanned folder: var/run" in " ".join(
-            res.output.split())
-        assert not list(rootfs.glob("jochwacht-sbom-diagnosis*"))
-    finally:
-        (run / "cloud-init" / "share").chmod(0o755)
+    _locked(monkeypatch, run / "cloud-init" / "share")
+    rootfs = tmp_path / "rootfs"
+    (rootfs / "var").mkdir(parents=True)
+    (rootfs / "var" / "run").symlink_to(run, target_is_directory=True)
+    (rootfs / "CMakeLists.txt").write_text("project(r C)\n", encoding="utf-8")
+    res = _run(rootfs)
+    assert res.exit_code == 0, res.output
+    assert "internal error" not in res.output
+    assert "Not followed, a link out of the scanned folder: var/run" in " ".join(
+        res.output.split())
+    assert not list(rootfs.glob("jochwacht-sbom-diagnosis*"))
 
 
-@posix_only
-@not_root
-def test_what_cannot_be_read_is_named_not_a_crash(tmp_path: Path) -> None:
+def test_what_cannot_be_read_is_named_not_a_crash(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     proj = tmp_path / "p"
     (proj / "secret").mkdir(parents=True)
     (proj / "CMakeLists.txt").write_text(CMAKE, encoding="utf-8")
     lock = proj / "package-lock.json"
     lock.write_text('{"lockfileVersion": 3, "packages": {}}', encoding="utf-8")
-    lock.chmod(0)
-    (proj / "secret").chmod(0)
-    try:
-        res = _run(proj)
-    finally:
-        (proj / "secret").chmod(0o755)
-        lock.chmod(0o644)
+    _locked(monkeypatch, lock, proj / "secret")
+    res = _run(proj)
     out = " ".join(res.output.split())
     assert res.exit_code == 0, res.output
     assert ("2 file(s) or folder(s) not read, no permission: package-lock.json, secret"
