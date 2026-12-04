@@ -733,11 +733,25 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # Licence and checksum come only from what the project states (lockfile,
     # build); the dependency graph is the suite's (Ivan, 11.09.2026).
     no_licence = sum(1 for c in real if not (c.local_license or c.license))
-    no_hash = sum(1 for c in real if not c.local_hashes and not c.delivered_files)
+    per_file = sum(1 for c in real if not c.local_hashes and c.local_file_hashes)
+    no_hash = sum(1 for c in real if not c.local_hashes and not c.local_file_hashes
+                  and not c.delivered_files)
     if no_licence or no_hash:
+        # Said of the bill, not of the project (0.22.0-a): a lockfile may
+        # state what no reader takes over yet.
         console.print(
-            f"Fields the project does not state: {no_licence} of {len(real)} component(s) "
+            f"Not in the bill: {no_licence} of {len(real)} component(s) "
             f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
+    if stats.checksums_not_read:
+        console.print(
+            f"Checksums that {', '.join(stats.checksums_not_read)} state(s) are not "
+            f"taken over by this collector.", soft_wrap=True)
+    if per_file:
+        # 0.22.0-a: stated, but per wheel, not for the package as a whole
+        console.print(
+            f"{per_file} component(s) with a checksum per file (wheels for several "
+            f"platforms, no sdist), none for the package as a whole: not in the bill.",
+            soft_wrap=True)
     console.print("[dim]The bill holds no dependency graph (CycloneDX dependencies): "
                   "this collector does not read one.[/dim]", soft_wrap=True)
 

@@ -81,7 +81,7 @@ def test_a_release_label_stands_beside_the_version_of_package_json(tmp_path: Pat
 def test_no_dependency_graph_and_the_output_says_what_is_missing(tmp_path: Path) -> None:
     doc, out = _bill(_project(tmp_path))
     assert "dependencies" not in doc
-    assert ("Fields the project does not state: 1 of 3 component(s) without a licence, "
+    assert ("Not in the bill: 1 of 3 component(s) without a licence, "
             "2 without a checksum.") in out
     assert ("The bill holds no dependency graph (CycloneDX dependencies): this collector "
             "does not read one.") in out

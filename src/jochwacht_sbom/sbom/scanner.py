@@ -208,6 +208,9 @@ class Dependency(BaseModel):
     license_origin: str = Field(default="", exclude=True)
     #: Checksums the lockfile states, CycloneDX algorithm → hex (#319).
     hashes: dict[str, str] = Field(default_factory=dict, exclude=True)
+    #: A Python lockfile states a checksum per file (several wheels, no
+    #: sdist) but none for the package as a whole: how many (0.22.0-a).
+    file_hashes: int = Field(default=0, exclude=True)
 
 
 def _make_purl(ecosystem: str, name: str, version: str) -> str:
@@ -374,7 +377,7 @@ def scan_requirements_txt(
         logger.warning("Failed to read %s: %s", path, exc)
         return deps
 
-    for stripped in requirement_lines(text):
+    for stripped, stated_hashes in requirement_lines_with_hashes(text):
         url = ""
         if stripped.startswith(("-e ", "--editable ", "--editable=")):
             url = re.sub(r"^(?:-e|--editable)[ =]\s*", "", stripped)
@@ -411,6 +414,9 @@ def scan_requirements_txt(
             )
             _apply_markers(dep, [marker_text.strip()] if marker_text.strip() else [],
                            target_envs, path)
+            if version:
+                # pip names no files: one checksum is the package's, several per file
+                python_dist_hashes(dep, [("", h) for h in stated_hashes])
             deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -559,6 +565,8 @@ def scan_poetry_lock(
         logger.warning("Failed to parse %s: %s", path, exc)
         return deps
 
+    # Poetry < 1.5 lists the files under [metadata.files], by package name.
+    legacy = (data.get("metadata") or {}).get("files") or {}
     for pkg in data.get("package", []):
         name = pkg.get("name", "")
         version = pkg.get("version", "")
@@ -572,6 +580,11 @@ def scan_poetry_lock(
             )
             # Poetry writes ONE marker string per package ("markers = …").
             _apply_markers(dep, [str(pkg.get("markers") or "")], target_envs, path)
+            files = pkg.get("files")
+            if not isinstance(files, list) and isinstance(legacy, dict):
+                files = legacy.get(name)
+            python_dist_hashes(dep, [(_file_name(f), f.get("hash"))
+                                     for f in files or [] if isinstance(f, dict)])
             deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -579,6 +592,12 @@ def scan_poetry_lock(
 
 
 def requirement_lines(text: str) -> list[str]:
+    """The logical lines of a requirements file, pip's options cut off
+    (see :func:`requirement_lines_with_hashes`)."""
+    return [line for line, _ in requirement_lines_with_hashes(text)]
+
+
+def requirement_lines_with_hashes(text: str) -> list[tuple[str, list[str]]]:
     """The logical lines of a requirements file: a line ending in ``\\``
     continues on the next (pip-compile --generate-hashes writes every pin
     so), comments cut, pip's per-requirement options (``--hash``,
@@ -605,17 +624,20 @@ def requirement_lines(text: str) -> list[str]:
         buf = ""
     if buf:
         logical.append(buf)
-    out: list[str] = []
+    out: list[tuple[str, list[str]]] = []
     for line in logical:
         line = _strip_requirement_comment(line.strip())
         if not line:
             continue
+        hashes: list[str] = []
         if not line.startswith("-"):
+            # pip-compile --generate-hashes: one --hash per file (0.22.0-a)
+            hashes = re.findall(r"\s--hash[= ]\s*(\S+)", line)
             m = re.search(r"\s--?[A-Za-z]", line)
             if m:
                 line = line[: m.start()].strip()
         if line:
-            out.append(line)
+            out.append((line, hashes))
     return out
 
 
@@ -852,6 +874,9 @@ def scan_uv_lock(
             # several times, each with the markers that select it.
             roh = [str(m) for m in (pkg.get("resolution-markers") or []) if str(m).strip()]
             _apply_markers(dep, roh, target_envs, path)
+            files = [pkg.get("sdist")] + list(pkg.get("wheels") or [])
+            python_dist_hashes(dep, [(_file_name(f), f.get("hash"))
+                                     for f in files if isinstance(f, dict)])
             deps.append(dep)
 
     if members and roots:
@@ -890,12 +915,18 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
         for name, info in data.get(section, {}).items():
             version = info.get("version", "").lstrip("=")
             if name and version:
-                deps.append(Dependency(
+                dep = Dependency(
                     name=name,
                     version=version,
                     ecosystem="pypi",
                     purl=_make_purl("pypi", name, version),
-                ))
+                )
+                # Pipfile.lock names no files: one checksum is the package's,
+                # several are per file.
+                hashes = info.get("hashes")
+                python_dist_hashes(dep, [("", h) for h in hashes or []]
+                                   if isinstance(hashes, list) else [])
+                deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
@@ -1231,6 +1262,51 @@ def sri_hashes(integrity: object) -> dict[str, str]:
         except (binascii.Error, ValueError):
             continue
     return out
+
+
+#: Python lockfile algorithm prefix ("sha256:…") → CycloneDX algorithm.
+_PY_HASH_ALG = {"md5": "MD5", "sha1": "SHA-1", "sha256": "SHA-256",
+                "sha384": "SHA-384", "sha512": "SHA-512"}
+
+
+def _py_hash(value: object) -> dict[str, str]:
+    """``"sha256:<hex>"`` as CycloneDX algorithm → hex; anything else empty."""
+    if not isinstance(value, str):
+        return {}
+    alg, _, hexa = value.strip().partition(":")
+    cdx = _PY_HASH_ALG.get(alg.lower())
+    if not cdx or not re.fullmatch(r"[0-9a-fA-F]{32,128}", hexa):
+        return {}
+    return {cdx: hexa.lower()}
+
+
+def python_dist_hashes(dep: Dependency, files: list[tuple[str, object]]) -> None:
+    """The checksum a Python lockfile states for the package (0.22.0-a).
+
+    A package has several files (an sdist, wheels per platform), each with
+    its own checksum. The bill takes the sdist's; without one, the only
+    wheel's; the file is the property jochwacht:hash-file. Several wheels
+    and no sdist: no single checksum, counted in ``file_hashes``. *files*
+    are (file name, "alg:hex"); the name may be empty (Pipfile.lock)."""
+    stated = [(name, h) for name, raw in files if (h := _py_hash(raw))]
+    if not stated:
+        return
+    sdists = [s for s in stated if s[0] and not s[0].endswith(".whl")]
+    chosen = sdists[0] if len(sdists) == 1 else (stated[0] if len(stated) == 1 else None)
+    if chosen is None:
+        dep.file_hashes = len(stated)
+        return
+    dep.hashes = dict(chosen[1])
+    if chosen[0]:
+        dep.properties["hash-file"] = chosen[0]
+
+
+def _file_name(entry: dict[str, object]) -> str:
+    for key in ("filename", "file", "url", "path"):
+        value = entry.get(key)
+        if isinstance(value, str) and value:
+            return value.rsplit("/", 1)[-1].split("#", 1)[0]
+    return ""
 
 
 def npm_license(value: object) -> str:
@@ -2871,8 +2947,11 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
         kept.aliases.extend(dep.aliases)
         if not kept.license and dep.license:          # #319: a copy that states it
             kept.license, kept.license_origin = dep.license, dep.license_origin
+        if not kept.hashes and dep.hashes and "hash-file" in dep.properties:
+            kept.properties.setdefault("hash-file", dep.properties["hash-file"])
         for alg, value in dep.hashes.items():
             kept.hashes.setdefault(alg, value)
+        kept.file_hashes = 0 if kept.hashes else max(kept.file_hashes, dep.file_hashes)
         if "npm-alias" in kept.properties:
             if "npm-alias" not in dep.properties:
                 del kept.properties["npm-alias"]   # installed under its own name too
