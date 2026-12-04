@@ -131,6 +131,8 @@ class CheckStats(BaseModel):
     #: Requirement lines pip refuses (#301: ``requests==``), as
     #: ``file: line``; their component carries no version. Local only.
     requirements_incomplete: list[str] = Field(default_factory=list, exclude=True)
+    #: Maven components a pom.xml lists without a version (dependencyManagement).
+    version_managed: list[str] = Field(default_factory=list, exclude=True)
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)

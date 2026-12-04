@@ -1025,6 +1025,7 @@ def collect_components(
         not_understood_files=_not_understood_files(path),
         requirements_read=_requirements_read(path),
         requirements_incomplete=_requirements_incomplete(path),
+        version_managed=tree.version_managed(),
         links_outside=tree.links_outside(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,

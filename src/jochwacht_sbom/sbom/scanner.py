@@ -1743,12 +1743,12 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     """
     deps: list[Dependency] = []
     try:
-        tree = xmlsafe.parse(path)   # no DOCTYPE, no entities
+        doc = xmlsafe.parse(path)   # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
         _not_understood(path, exc)
         return deps
 
-    root = tree.getroot()
+    root = doc.getroot()
     # Detect namespace — some pom.xml files use the Maven namespace, some don't
     ns = _MAVEN_NS if root.tag.startswith("{") else ""
 
@@ -1773,6 +1773,8 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
             continue
 
         name = f"{group_id}/{artifact_id}"
+        if not version:
+            tree.note_version_managed(name)
         deps.append(Dependency(
             name=name,
             version=version if version else "",
