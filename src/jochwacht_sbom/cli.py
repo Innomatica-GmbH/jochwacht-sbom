@@ -227,8 +227,10 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     """Read your build and write your bill of materials — locally.
 
     Scans PATH (default: current directory) for lockfiles and build files —
-    including CONFIGURED builds (CMakeCache.txt) and Yocto/Buildroot build
-    output — and writes a CycloneDX SBOM next to you. The default run
+    including CONFIGURED builds (CMakeCache.txt), Yocto/Buildroot build
+    output and unpacked Debian or Alpine images (the installed packages of
+    var/lib/dpkg/status resp. lib/apk/db/installed) — and writes a
+    CycloneDX SBOM next to you. The default run
     TRANSMITS NOTHING.
 
     --send sends that SBOM to your subscription; `jochwacht-sbom status`
@@ -619,7 +621,10 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 "Recognised: Conan, vcpkg, CMake, Cargo, npm/yarn/pnpm, Python "
                 "(pip/poetry/uv/pipenv), Go, Maven/Gradle, PHP (composer), Alire, Zephyr "
                 "(west.yml), FPGA projects (Vivado/Libero/Quartus) — and "
-                "Yocto/Buildroot BUILD OUTPUT.\n"
+                "Yocto/Buildroot BUILD OUTPUT, and unpacked Debian or Alpine images "
+                "(the package lists var/lib/dpkg/status, lib/apk/db/installed).\n"
+                "For a container image: unpack it (docker export <container> | tar -x "
+                "-C rootfs) and run the check in rootfs.\n"
                 "For Yocto/Buildroot: run the check in your BUILD directory "
                 "(it reads deploy/images/*.manifest resp. "
                 "legal-info/manifest.csv), not in the recipe source tree.\n"
