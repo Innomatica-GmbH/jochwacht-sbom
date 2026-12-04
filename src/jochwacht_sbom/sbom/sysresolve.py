@@ -83,7 +83,8 @@ def _run(cmd: list[str], timeout: float = 10.0) -> tuple[int, str]:
     """Run *cmd*, return (returncode, stdout). Never raises."""
     try:
         proc = subprocess.run(  # noqa: S603 — fixed binaries, no shell
-            cmd, capture_output=True, text=True, timeout=timeout, check=False,
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.debug("sysresolve: %s failed: %s", cmd[0], exc)
