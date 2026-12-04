@@ -192,6 +192,10 @@ class Dependency(BaseModel):
     effective_license: str | None = None
     # List of component names this component DEPENDS_ON (for BSI-relationship).
     dependencies: list[str] | None = None
+    #: Further facts of the reader as ``jochwacht:<key>`` properties of the
+    #: component (e.g. ``vcpkg-port-version``): kept apart from the version,
+    #: so a version stays comparable.
+    properties: dict[str, str] = Field(default_factory=dict)
 
 
 def _make_purl(ecosystem: str, name: str, version: str) -> str:
@@ -242,8 +246,44 @@ def _make_purl(ecosystem: str, name: str, version: str) -> str:
 # Individual scanners
 # ---------------------------------------------------------------------------
 
+#: A Conan reference: ``name/version[@user/channel][#rrev][%timestamp]``.
+_CONAN_REF = re.compile(
+    r"(?P<name>[^/@#%\s]+)/(?P<version>[^@#%\s]+)"
+    r"(?:@(?P<user>[^/#%\s]+)/(?P<channel>[^#%\s]+))?"
+    r"(?:#(?P<rrev>[^#%\s]+))?(?:%(?P<ts>\S+))?")
+
+
+def conan_dependency(ref: str) -> Dependency | None:
+    """A Conan reference as a component: the version without ``@user/channel``
+    and revision; user, channel and the recipe revision as purl qualifiers
+    (``pkg:conan/zlib@1.2.11?channel=stable&rrev=…&user=conan``, keys sorted
+    as the purl specification asks). ``_/_`` is Conan's "no user/channel"."""
+    m = _CONAN_REF.fullmatch(ref.strip())
+    if not m:
+        # Not a plain reference (a version range "zlib/[>=1.2 <2]"): name and
+        # what stands as version, as before; a range never becomes a purl version.
+        name, _, rest = ref.strip().partition("/")
+        version = rest.split("@")[0].split("#")[0].strip()
+        if not name or not version:
+            return None
+        return Dependency(name=name, version=version, ecosystem="conan",
+                          purl=_make_purl("conan", name, version))
+    name, version = m["name"], m["version"]
+    qualifiers: dict[str, str] = {}
+    if m["user"] and m["user"] != "_":
+        qualifiers["user"] = m["user"]
+    if m["channel"] and m["channel"] != "_":
+        qualifiers["channel"] = m["channel"]
+    if m["rrev"]:
+        qualifiers["rrev"] = m["rrev"]
+    purl = _make_purl("conan", name, version)
+    if qualifiers and "@" in purl:
+        purl += "?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in sorted(qualifiers.items()))
+    return Dependency(name=name, version=version, ecosystem="conan", purl=purl)
+
+
 def scan_conan_lock(path: Path) -> list[Dependency]:
-    """Parse a Conan 2.x conan.lock (JSON) file."""
+    """Parse a Conan 2.x conan.lock (JSON, lock version 0.5) file."""
     deps: list[Dependency] = []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -263,32 +303,14 @@ def scan_conan_lock(path: Path) -> list[Dependency]:
         )
         return deps
 
-    # Conan 2.x lock format: {"requires": ["zlib/1.3.1#hash", ...]}
-    for ref in data.get("requires", []):
-        # Format: name/version#revision or name/version
-        clean = ref.split("#")[0]
-        parts = clean.split("/", 1)
-        if len(parts) == 2:
-            name, version = parts
-            deps.append(Dependency(
-                name=name,
-                version=version,
-                ecosystem="conan",
-                purl=_make_purl("conan", name, version),
-            ))
-
-    # Also handle build_requires
-    for ref in data.get("build_requires", []):
-        clean = ref.split("#")[0]
-        parts = clean.split("/", 1)
-        if len(parts) == 2:
-            name, version = parts
-            deps.append(Dependency(
-                name=name,
-                version=version,
-                ecosystem="conan",
-                purl=_make_purl("conan", name, version),
-            ))
+    # Conan 2.x lock format: {"requires": ["zlib/1.3.1#hash%time", ...],
+    # "build_requires": [...]}
+    for section in ("requires", "build_requires"):
+        refs = data.get(section, [])
+        for ref in refs if isinstance(refs, list) else []:
+            dep = conan_dependency(ref) if isinstance(ref, str) else None
+            if dep is not None:
+                deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
@@ -306,20 +328,15 @@ def scan_conanfile_txt(path: Path) -> list[Dependency]:
 
     for line in lines:
         stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
         if stripped.startswith("["):
             in_requires = stripped.lower() in ("[requires]", "[build_requires]")
             continue
-        if in_requires and "/" in stripped and not stripped.startswith("#"):
-            parts = stripped.split("/", 1)
-            if len(parts) == 2:
-                name = parts[0]
-                version = parts[1].split("@")[0].split("#")[0].strip()
-                deps.append(Dependency(
-                    name=name,
-                    version=version,
-                    ecosystem="conan",
-                    purl=_make_purl("conan", name, version),
-                ))
+        if in_requires and "/" in stripped:
+            dep = conan_dependency(stripped)
+            if dep is not None:
+                deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
@@ -870,6 +887,10 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
     return deps
 
 
+#: The version fields of a vcpkg override (one of them is set).
+_VCPKG_VERSION_KEYS = ("version", "version-semver", "version-date", "version-string")
+
+
 def scan_vcpkg_json(path: Path) -> list[Dependency]:
     """Parse a vcpkg.json manifest."""
     deps: list[Dependency] = []
@@ -891,25 +912,52 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
         )
         return deps
 
-    for entry in data.get("dependencies", []):
+    # "overrides" pin a version for the whole graph and win over "version>="
+    # (vcpkg's versioning rules); the port version is the port's own revision,
+    # never part of the upstream version (#355: "1.0.1f#3" matched nothing).
+    overrides: dict[str, tuple[str, str]] = {}
+    raw_overrides = data.get("overrides", [])
+    for entry in raw_overrides if isinstance(raw_overrides, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+            continue
+        version = next((str(entry[k]) for k in _VCPKG_VERSION_KEYS
+                        if isinstance(entry.get(k), (str, int))), "")
+        port = entry.get("port-version")
+        if version:
+            overrides[entry["name"]] = (version, str(port) if isinstance(port, int) else "")
+
+    def component(name: str, minimum: str) -> Dependency:
+        if name in overrides:
+            version, port = overrides[name]
+            return Dependency(
+                name=name, version=version, ecosystem="vcpkg",
+                purl=_make_purl("vcpkg", name, version),
+                properties={"vcpkg-port-version": port} if port else {})
+        # "version>=" is a floor, not the version that is built: the baseline
+        # decides that, and without vcpkg's install it is unknown.
+        return Dependency(name=name, version="", ecosystem="vcpkg",
+                          purl=f"pkg:vcpkg/{name}",
+                          declared_range=f">={minimum}" if minimum else "")
+
+    listed: set[str] = set()
+    raw_deps = data.get("dependencies", [])
+    for entry in raw_deps if isinstance(raw_deps, list) else []:
         if isinstance(entry, str):
-            # No pinned version — "" is the honest value, never "*"
-            deps.append(Dependency(
-                name=entry,
-                version="",
-                ecosystem="vcpkg",
-                purl=f"pkg:vcpkg/{entry}",
-            ))
-        elif isinstance(entry, dict):
-            name = entry.get("name", "")
-            version = entry.get("version>=", entry.get("version", ""))
-            if name:
-                deps.append(Dependency(
-                    name=name,
-                    version=str(version),
-                    ecosystem="vcpkg",
-                    purl=_make_purl("vcpkg", name, str(version)),
-                ))
+            name, minimum = entry, ""
+        elif isinstance(entry, dict) and isinstance(entry.get("name"), str):
+            name, minimum = entry["name"], str(entry.get("version>=", "") or "")
+        else:
+            continue
+        if name and name not in listed:
+            listed.add(name)
+            deps.append(component(name, minimum))
+    # An override of a port that is no direct dependency pins it wherever the
+    # graph pulls it in; whether it does is not proven without vcpkg itself.
+    for name in sorted(set(overrides) - listed):
+        dep = component(name, "")
+        dep.scope = "optional"
+        dep.properties["vcpkg-pinned-by"] = "overrides (not a direct dependency)"
+        deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
