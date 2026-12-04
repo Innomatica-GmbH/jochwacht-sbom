@@ -745,20 +745,30 @@ def test_end_to_end_a_name_with_umlauts_arrives_as_utf8(https_server: Any,
 
 # --- the question only at a terminal -------------------
 
-def test_without_a_terminal_send_goes_without_a_question(
+def test_without_a_terminal_and_without_yes_nothing_is_sent(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """In a pipeline --send stands in the line on purpose: no question that
-    hangs or fails, but a line that says it."""
+    """R5 (neukunde on jw-pi4, 0.21.2): --send without --yes and without a
+    terminal sent anyway ("sending without confirmation (no terminal)",
+    exit 0), since 0.19.0. --send shows the list and asks; with nobody to
+    ask nothing goes up: exit 2 and the sentence that names --yes."""
     from jochwacht_sbom import cli
 
     sent: list[bytes] = []
     monkeypatch.setattr(Client, "upload", lambda self, sbom, **_: sent.append(sbom) or result())
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: False)
-    res = CliRunner().invoke(cli.main, [str(_project(tmp_path)), "--send"], env=ENV)
-    assert res.exit_code == 0, res.output
+    proj = _project(tmp_path)
+    res = CliRunner().invoke(cli.main, [str(proj), "--send"], env=ENV)
+    out = " ".join(res.output.split())
+    assert res.exit_code == 2, res.output
+    assert sent == []
+    assert "No terminal for the question: nothing was sent. In CI, give --yes explicitly." in out
+    assert "sent.cdx.json" in out                 # the list was shown first
+    assert "sending without confirmation" not in out
+    assert not (proj / ".jochwacht" / "last-upload.json").exists()
+    # the same pipeline with --yes sends
+    yes = CliRunner().invoke(cli.main, [str(proj), "--send", "--yes"], env=ENV)
+    assert yes.exit_code == 0, yes.output
     assert len(sent) == 1
-    assert "sending without confirmation (no terminal)" in res.output
-    assert "Send this SBOM" not in res.output
 
 
 def test_at_a_terminal_send_asks_and_yes_skips_it(
@@ -896,3 +906,10 @@ def test_server_text_is_cleaned_at_the_source() -> None:
     assert "\x1b" not in res.line and "red" in res.line
     res, _ = _wait(FakeOpener([(404, problem(404, "not_found", title=f"x {KEY}"), {})]))
     assert KEY not in res.line
+
+
+def test_the_readme_says_that_without_a_terminal_nothing_is_sent() -> None:
+    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+                      .read_text(encoding="utf-8").split())
+    assert ("Without a terminal there is nobody to ask: nothing is sent, and the run "
+            "ends with exit 2. In CI, give `--yes`.") in readme
