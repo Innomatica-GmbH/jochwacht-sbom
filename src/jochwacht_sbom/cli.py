@@ -797,7 +797,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             f"uploaded: {fg(upload_copy.relative_to(path).as_posix())} "
             f"({n_sent} components)", soft_wrap=True)
-    kept = api.save_last_upload(path, api_base, answer)
+    kept = api.save_last_upload(path, api_base, answer, components=n_sent)
     _print_upload_answer(answer, kept.relative_to(path), n_sent)
 
 
@@ -870,6 +870,7 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
             raise api.ApiError(msg)
         href: str | None = status_href or None
         kind = ""
+        components = 0   # of the saved upload, for the progress line
         # The address comes only from JOCHWACHT_API_URL or the default — never
         # from the saved file: a checked-in .jochwacht/last-upload.json of a
         # foreign repository would otherwise send the key to its host.
@@ -890,6 +891,8 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
                        f"{api.URL_ENV} if that address is yours, or give --status-href.")
                 raise api.ApiError(msg)
             answer = saved.get("answer")
+            if isinstance(saved.get("components"), int):
+                components = saved["components"]
             if isinstance(answer, dict):
                 href = answer.get("light_href") or None
                 kind = str(answer.get("kind") or "")
@@ -904,7 +907,9 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
         path = api.status_path(href, product=product if by_version else "", label=release,
                                purpose=chosen)
         client = api.Client(base, api.api_key())
-        result = api.wait_for_status(client, path=path, wait=wait)
+        result = api.wait_for_status(
+            client, path=path, wait=wait, components=components,
+            progress=lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True))
     except api.ApiError as exc:
         console.print(f"[red]Error:[/red] {fg(exc)}", soft_wrap=True)
         sys.exit(2)

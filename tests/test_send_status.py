@@ -913,3 +913,50 @@ def test_the_readme_says_that_without_a_terminal_nothing_is_sent() -> None:
                       .read_text(encoding="utf-8").split())
     assert ("Without a terminal there is nobody to ask: nothing is sent, and the run "
             "ends with exit 2. In CI, give `--yes`.") in readme
+
+
+# --- progress while status waits (coordination 04.12.2026) ----------------------
+
+_PENDING = {"type": "about:blank", "title": "t", "status": 503, "code": "light_pending"}
+
+
+def test_a_long_wait_says_that_it_waits_once_a_minute() -> None:
+    """`status --wait 900` stayed silent for 7.7 minutes on jw-pi4."""
+    lines: list[str] = []
+    clock = [0.0]
+
+    def sleep(s: float) -> None:
+        clock[0] += s
+
+    opener = FakeOpener([(503, _PENDING, {"Retry-After": "30"})] * 6 + [(200, GREEN, {})])
+    res = api.wait_for_status(Client(BASE, KEY, opener=opener), path=HREF, wait=900,
+                              sleep=sleep, clock=lambda: clock[0], progress=lines.append,
+                              components=1300)
+    assert res.exit_code == 0
+    # waits at 0, 30, 60, 90, 120, 150 s: said at 0, 60 and 120
+    assert lines == ["waiting: light_pending (1300 components), 0 of 15 min",
+                     "waiting: light_pending (1300 components), 1 of 15 min",
+                     "waiting: light_pending (1300 components), 2 of 15 min"]
+
+
+def test_status_prints_the_progress_on_stderr(tmp_path: Path,
+                                              monkeypatch: pytest.MonkeyPatch) -> None:
+    from jochwacht_sbom import cli
+
+    api.save_last_upload(tmp_path, BASE, result(), components=42)
+    assert json.loads((tmp_path / api.LAST_UPLOAD).read_text(encoding="utf-8"))[
+        "components"] == 42
+    opener = FakeOpener([(503, _PENDING, {"Retry-After": "0"}), (200, GREEN, {})])
+    monkeypatch.setattr(api, "build_opener", lambda: opener)
+    res = CliRunner().invoke(cli.status_command, ["--project-dir", str(tmp_path),
+                                                  "--wait", "60"], env=ENV)
+    assert res.exit_code == 0, res.output
+    assert "waiting: light_pending (42 components), 0 of 1 min" in res.stderr
+    assert res.stdout.startswith("Jochwacht:")
+
+
+def test_the_readme_says_that_status_reports_its_wait() -> None:
+    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+                      .read_text(encoding="utf-8").split())
+    assert ("While it waits it says so on stderr once a minute (\"waiting: light_pending "
+            "(1300 components), 2 of 15 min\"); stdout keeps only the ready line.") in readme
