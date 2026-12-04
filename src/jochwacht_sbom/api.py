@@ -460,6 +460,10 @@ def status_path(href: str | None, *, product: str = "", label: str = "",
     return f"{path}?purpose={purpose}"
 
 
+#: Seconds between two progress lines of ``status --wait``.
+PROGRESS_EVERY = 60.0
+
+
 def wait_for_status(
     client: Client,
     *,
@@ -467,12 +471,20 @@ def wait_for_status(
     wait: float,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    progress: Callable[[str], None] | None = None,
+    components: int = 0,
 ) -> StatusResult:
     """Ask until there is a light or *wait* seconds are over. 200 → 0 (the
     light, whatever its colour: with purpose=build it never refuses), 422
     release_blocked → 1, 503 and 429 asked again after Retry-After while time
-    is left, then 2; every other answer → 2 at once."""
-    deadline = clock() + max(0.0, wait)
+    is left, then 2; every other answer → 2 at once.
+
+    While it waits, *progress* gets a line at the first wait and then at most
+    once a minute ("waiting: light_pending (1300 components), 2 of 15 min"):
+    a wait of minutes without a word looks like a hang."""
+    start = clock()
+    deadline = start + max(0.0, wait)
+    said: float | None = None
     while True:
         status, line, problem, after = client.status_once(path)
         text = client.line_of(status, line, problem)
@@ -485,18 +497,31 @@ def wait_for_status(
             delay = after if after is not None else _RETRY_DEFAULT[status]
             if clock() + delay > deadline:
                 return StatusResult(2, text)
+            now = clock()
+            if progress is not None and (said is None or now - said >= PROGRESS_EVERY):
+                said = now
+                what = str(code or status)
+                if components:
+                    what += f" ({components} components)"
+                progress(f"waiting: {what}, {int((now - start) // 60)} of "
+                         f"{max(1, round(wait / 60))} min")
             sleep(delay)
             continue
         return StatusResult(2, text)
 
 
-def save_last_upload(project_dir: Path, base: str, answer: dict[str, Any]) -> Path:
-    """Keep the upload answer for a later ``jochwacht-sbom status`` — never the key."""
+def save_last_upload(project_dir: Path, base: str, answer: dict[str, Any],
+                     components: int = 0) -> Path:
+    """Keep the upload answer for a later ``jochwacht-sbom status`` — never the key.
+    *components*: how many the SBOM sent held, for the progress of ``status``."""
     from jochwacht_sbom.safe_write import ensure_folder, write_file
 
     where = project_dir / LAST_UPLOAD
     ensure_folder(where.parent)  # never through a symbolic link (sicherheit-2, S2)
-    write_file(where, (json.dumps({"api_url": base, "answer": answer}, indent=2)
+    kept: dict[str, Any] = {"api_url": base, "answer": answer}
+    if components:
+        kept["components"] = components
+    write_file(where, (json.dumps(kept, indent=2)
                        + "\n").encode("utf-8"))
     return where
 

@@ -227,7 +227,9 @@ user name is in it.
   with `--release` asks the light of that version.
 - `status` prints the ready line of the light and asks again while the
   version is still compared (`503 light_pending`) or the key's call limit is
-  reached (`429`), after Retry-After, until `--wait` seconds are over. Exit 0:
+  reached (`429`), after Retry-After, until `--wait` seconds are over. While
+  it waits it says so on stderr once a minute ("waiting: light_pending (1300
+  components), 2 of 15 min"); stdout keeps only the ready line. Exit 0:
   the light, green to red — with `--purpose build` it never refuses. Exit 1:
   `--purpose release` and the version must not be released (`422
   release_blocked`: fix before release, or a licence your rule forbids).
