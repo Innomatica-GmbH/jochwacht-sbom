@@ -40,7 +40,6 @@ from jochwacht_sbom.sbom_out import (
     upload_bytes,
     write_cyclonedx,
 )
-from jochwacht_sbom.upload import DEFAULT_SUBMIT_URL
 
 if TYPE_CHECKING:
     from jochwacht_sbom.payload import CheckComponent
@@ -204,7 +203,7 @@ _stdout = SafeConsole(soft_wrap=True)
     "Without this nothing is evaluated. Keys: python, platform, arch, "
     "system, os, implementation.",
 )
-@click.option("--url", default=DEFAULT_SUBMIT_URL, hidden=True,
+@click.option("--url", default="", hidden=True,
               help="Gone with the free report; the address is JOCHWACHT_API_URL.")
 def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     path: Path,
@@ -411,7 +410,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     label = api.check_release(release)
     if uploading:
         gone = [flag for flag, value in (("--email", contact_email), ("--voucher", voucher),
-                                         ("--code", code), ("--url", url != DEFAULT_SUBMIT_URL))
+                                         ("--code", code), ("--url", url))
                 if value]
         if gone:
             console.print(

@@ -6,9 +6,9 @@ local file is of little use to a vulnerability tool. The purl is built
 like the suite builds it (the same ``_make_purl``), the bom-ref follows the
 suite's rule (purl, else name@version, else name; a repeat gets ``#n``).
 
-What does NOT change: the payload of ``--send`` still carries no purl for
-a discovered component. Only names and versions travel; the purl is for
-the customer's own file.
+The upload of ``--send`` is the same bill since 0.21 and carries the same
+purl; the service matches by purl (#294). Up to 05.12.2026 a test here said
+the opposite of the former check payload, which no service received.
 """
 
 from __future__ import annotations
@@ -20,9 +20,8 @@ from click.testing import CliRunner
 
 from jochwacht_sbom.cli import main
 from jochwacht_sbom.collector import collect_components
-from jochwacht_sbom.payload import CheckComponent, CheckStats, build_payload
-from jochwacht_sbom.sbom_out import build_cyclonedx
-from jochwacht_sbom.upload import serialize_payload
+from jochwacht_sbom.payload import CheckComponent, CheckStats
+from jochwacht_sbom.sbom_out import build_cyclonedx, upload_bytes
 
 
 def _bill(proj: Path) -> dict[str, dict[str, str]]:
@@ -64,13 +63,10 @@ def test_build_file_component_has_purl(tmp_path: Path) -> None:
     assert comp["bom-ref"] == "pkg:generic/MbedTLS@3.5"
 
 
-def test_the_send_payload_still_carries_no_purl(tmp_path: Path) -> None:
+def test_the_upload_of_send_carries_the_purl(tmp_path: Path) -> None:
     comps, stats = collect_components(_npm(tmp_path))
-    payload = build_payload(voucher="", contact_email="a@b.de", tool_version="t",
-                            project_label="web", components=comps, stats=stats)
-    raw = json.loads(serialize_payload(payload))
-    assert all(not c.get("purl") for c in raw["components"]), raw["components"]
-    assert "pkg:npm" not in serialize_payload(payload).decode("utf-8")
+    sent = json.loads(upload_bytes(comps, stats))["components"]
+    assert sent and all(c["purl"].startswith("pkg:npm/") for c in sent), sent
 
 
 def test_bom_refs_are_unique() -> None:

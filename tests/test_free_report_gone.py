@@ -8,16 +8,12 @@ Red before: the default run ended with "Free CRA readiness report: …",
 
 from __future__ import annotations
 
-import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
 from click.testing import CliRunner
 
 from jochwacht_sbom.cli import main
-from jochwacht_sbom.core.exceptions import CheckUploadError
-from jochwacht_sbom.upload import upload_payload
 
 _GONE = ("free cra readiness report", "free report:", "24 hours", "check@innomatica.de")
 
@@ -70,12 +66,11 @@ def test_output_path_names_no_mail_address(tmp_path: Path) -> None:
     _assert_gone(res.output)
 
 
-def test_network_error_names_no_mail_address() -> None:
-    from jochwacht_sbom.payload import CheckPayload
-
-    payload = CheckPayload.model_construct()
-    with patch("jochwacht_sbom.upload.serialize_payload", return_value=b"{}"), \
-         patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")), \
-         pytest.raises(CheckUploadError) as exc:
-        upload_payload(payload, url="https://example.invalid/x")
-    _assert_gone(str(exc.value))
+def test_the_hidden_url_of_the_free_report_is_refused_on_send(tmp_path: Path) -> None:
+    """--url pointed at the former check/submit endpoint; since 05.12.2026 it
+    has no default, and a value given with --send is refused before a scan."""
+    res = CliRunner().invoke(main, [str(_project(tmp_path)), "--send", "--yes",
+                                    "--url", "https://example.invalid/x"],
+                             env={"JOCHWACHT_API_KEY": "jw_test_" + "k" * 24})
+    assert res.exit_code == 1, res.output
+    assert "--url belonged to the free report" in " ".join(res.output.split())
