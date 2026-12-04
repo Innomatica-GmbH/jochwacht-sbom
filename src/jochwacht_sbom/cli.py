@@ -482,7 +482,8 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 soft_wrap=True,
             )
             sys.exit(1)
-    nicht_geliefert = [c for c in components if c.scope == "excluded" and c.scope_reason]
+    nicht_geliefert = [c for c in components if c.scope == "excluded"
+                       and _marker_reason(c.scope_reason)]
     if nicht_geliefert:
         console.print(
             f"[yellow]{len(nicht_geliefert)} resolution(s) are not shipped into any "
@@ -554,6 +555,14 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             "[yellow]Not followed, a link out of the scanned folder:[/yellow] "
             + ", ".join(fg(n) for n in stats.links_outside), soft_wrap=True)
+    if stats.not_understood_files:
+        # #300: the last line of the run, so it is not lost in the middle
+        # ("Failed to parse …" stood between other lines, then "Wrote …").
+        missing = stats.not_understood_files
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] {len(missing)} file(s) not read or not understood, what "
+            f"they hold is not in the bill: " + "; ".join(fg(n) for n in missing),
+            soft_wrap=True))
     if stats.unreadable_files:
         # #327: a file or folder without permission is named, never a crash
         console.print(
@@ -610,6 +619,15 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 "Configure the build once (e.g. `cmake -S . -B build "
                 "-DWITH_SSL=ON`) so jochwacht-sbom reads which you actually "
                 "use, or declare it in jochwacht-deps.yaml."
+            )
+        elif stats.not_understood_files:
+            # #300: a file was not understood, so "nothing declared" and
+            # "plausible" would describe a project the tool did not read.
+            console.print(
+                "[yellow]No components found in what could be read.[/yellow]\n"
+                f"Read {stats.build_files_scanned} build file(s); "
+                f"{len(stats.not_understood_files)} of them could not be understood "
+                "(named at the end)."
             )
         else:
             # Build files read, genuinely nothing — self-contained.
@@ -705,10 +723,23 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # marker that no target environment reaches on the other. Calling the
     # second one "test material" would be a false statement about the
     # customer's project.
-    marker_aus = sum(1 for c in components if c.scope == "excluded" and c.scope_reason)
+    marker_aus = sum(1 for c in components
+                     if c.scope == "excluded" and _marker_reason(c.scope_reason))
     material_aus = sum(
         1 for c in components if c.scope == "excluded" and not c.scope_reason
     )
+    # A dependency group, a poetry group, a requirements file named as
+    # development material (#300: querybook requirements/dev.txt): the
+    # project's own word, never "no target environment".
+    benannt_aus = sum(1 for c in components if c.scope == "excluded" and c.scope_reason
+                      and not _marker_reason(c.scope_reason))
+    if benannt_aus:
+        console.print(
+            f"[dim]{benannt_aus} component(s) marked scope=excluded as development "
+            f"material the project names so (dependency group, requirements file) — "
+            f"listed, never gating. The reason is in the bill as "
+            f"jochwacht:not-shipped-reason.[/dim]"
+        )
     if material_aus:
         console.print(
             f"[dim]{material_aus} component(s) from test/example "
@@ -851,6 +882,12 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"({n_sent} components)", soft_wrap=True)
     kept = api.save_last_upload(path, api_base, answer, components=n_sent)
     _print_upload_answer(answer, kept.relative_to(path), n_sent)
+
+
+def _marker_reason(reason: str) -> bool:
+    """Whether a not-shipped reason is a PEP 508 marker no declared target
+    environment reaches (sbom/markers.py, scanner), not a named dev group."""
+    return "target environment" in reason
 
 
 def _print_upload_answer(answer: dict[str, object], kept: Path, n_sent: int) -> None:

@@ -61,6 +61,13 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 logger = get_logger(__name__)
 
 
+def _not_understood(path: Path, why: object) -> None:
+    """#300: a file a reader could not understand is named at the end of the
+    run ("Bill incomplete"), never only in a line in the middle."""
+    logger.warning("Failed to parse %s: %s", path, why)
+    tree.note_not_understood(path, str(why).splitlines()[0][:200] if str(why) else "")
+
+
 # ---------------------------------------------------------------------------
 # Dependency model
 # ---------------------------------------------------------------------------
@@ -305,7 +312,7 @@ def scan_conan_lock(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     if not isinstance(data, dict):
@@ -314,10 +321,7 @@ def scan_conan_lock(path: Path) -> list[Dependency]:
         # STRING ("these examples have moved"). json.loads succeeds, and the
         # reader then crashed with AttributeError on data.get. Say it in the
         # same words as a parse failure, so it is visible, and carry on.
-        logger.warning(
-            "Failed to parse %s: top level is %s, not an object",
-            path, type(data).__name__,
-        )
+        _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
 
     # Conan 2.x lock format: {"requires": ["zlib/1.3.1#hash%time", ...],
@@ -359,8 +363,13 @@ def scan_conanfile_txt(path: Path) -> list[Dependency]:
     return deps
 
 
+#: ``-r FILE`` / ``--requirement FILE`` (pip): another requirements file.
+_REQ_INCLUDE = re.compile(r"^(?:-r|--requirement)(?:\s*=\s*|\s+)(\S+)$")
+
+
 def scan_requirements_txt(
     path: Path, *, target_envs: list[TargetEnv] | None = None,
+    root: Path | None = None, _seen: set[str] | None = None,
 ) -> list[Dependency]:
     """Parse a pip requirements.txt file.
 
@@ -369,6 +378,14 @@ def scan_requirements_txt(
     environments a line no target can reach is marked ``scope="excluded"``
     with a reason instead of being listed as shipped. Without them nothing
     is evaluated and the output is unchanged.
+
+    ``-r FILE`` is read as pip reads it (#300, pinterest/querybook:
+    ``-r requirements/base.txt``, ``-r requirements/dev.txt``), inside
+    *root* (the scanned folder; without it the file's own folder), each file
+    once. A file whose name says development material (``dev.txt``,
+    ``requirements-test.txt``) gives excluded components when the others
+    name production ones, as dependency groups do. An include that cannot be
+    read is named at the end of the run.
     """
     deps: list[Dependency] = []
     try:
@@ -376,8 +393,29 @@ def scan_requirements_txt(
     except OSError as exc:
         logger.warning("Failed to read %s: %s", path, exc)
         return deps
+    seen = _seen if _seen is not None else set()
+    seen.add(_resolved_key(path))
+    inside_of = root if root is not None else path.parent.resolve()
+    dev_parts: list[tuple[str, list[Dependency]]] = []
 
     for stripped, stated_hashes in requirement_lines_with_hashes(text):
+        include = _REQ_INCLUDE.match(stripped)
+        if include:
+            name = include.group(1)
+            target = path.parent / name
+            if _VCS_OR_URL.match(name) or _resolved_key(target) in seen:
+                continue                       # a URL is not read; each file once
+            if not target.is_file() or not _readable(target, inside_of):
+                _not_understood(target, f"-r in {path.name}: missing or outside the "
+                                        f"scanned folder")
+                continue
+            found = scan_requirements_txt(target, target_envs=target_envs,
+                                          root=inside_of, _seen=seen)
+            if is_dev_requirements_file(target.name):
+                dev_parts.append((target.name, found))
+            else:
+                deps.extend(found)
+            continue
         url = ""
         if stripped.startswith(("-e ", "--editable ", "--editable=")):
             url = re.sub(r"^(?:-e|--editable)[ =]\s*", "", stripped)
@@ -419,8 +457,33 @@ def scan_requirements_txt(
                 python_dist_hashes(dep, [("", h) for h in stated_hashes])
             deps.append(dep)
 
+    for name, found in dev_parts:
+        if deps:                     # unknown is not "dev": only beside production
+            for dep in found:
+                if dep.scope != "excluded":
+                    dep.scope = "excluded"
+                    dep.scope_reason = f"requirements file '{name}'"
+        deps.extend(found)
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
+
+
+def is_dev_requirements_file(file_name: str) -> bool:
+    """Whether a requirements file's name says development material:
+    ``dev.txt``, ``requirements-test.txt``, ``requirements_docs.txt`` yes;
+    ``base.txt``, ``requirements.txt``, ``requirements_all.txt`` no."""
+    from jochwacht_sbom.sbom.dev_scope import is_dev_group
+
+    stem = file_name.rsplit(".", 1)[0].lower()
+    stem = re.sub(r"^requirements[-_.]?", "", stem)
+    return bool(stem) and is_dev_group(stem)
+
+
+def _resolved_key(path: Path) -> str:
+    try:
+        return str(path.resolve())
+    except (OSError, RuntimeError):
+        return str(path)
 
 
 # Matches a PEP 508 requirement with a version constraint:
@@ -507,7 +570,7 @@ def scan_pyproject_toml(path: Path) -> list[Dependency]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     from jochwacht_sbom.sbom.dev_scope import (
@@ -562,7 +625,7 @@ def scan_poetry_lock(
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     # Poetry < 1.5 lists the files under [metadata.files], by package name.
@@ -813,7 +876,7 @@ def scan_uv_lock(
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     # The same scope rule as the suite (sbom/dev_scope.py, block 5): what
@@ -896,7 +959,7 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     if not isinstance(data, dict):
@@ -905,10 +968,7 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
         # STRING ("these examples have moved"). json.loads succeeds, and the
         # reader then crashed with AttributeError on data.get. Say it in the
         # same words as a parse failure, so it is visible, and carry on.
-        logger.warning(
-            "Failed to parse %s: top level is %s, not an object",
-            path, type(data).__name__,
-        )
+        _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
 
     for section in ("default", "develop"):
@@ -942,7 +1002,7 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     if not isinstance(data, dict):
@@ -951,10 +1011,7 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
         # STRING ("these examples have moved"). json.loads succeeds, and the
         # reader then crashed with AttributeError on data.get. Say it in the
         # same words as a parse failure, so it is visible, and carry on.
-        logger.warning(
-            "Failed to parse %s: top level is %s, not an object",
-            path, type(data).__name__,
-        )
+        _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
 
     # "overrides" pin a version for the whole graph and win over "version>="
@@ -1098,7 +1155,7 @@ def scan_jochwacht_deps(path: Path) -> list[Dependency]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (yaml.YAMLError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     if not isinstance(data, dict):
@@ -1139,7 +1196,7 @@ def scan_cargo_lock(path: Path) -> list[Dependency]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     for pkg in data.get("package", []):
@@ -1182,11 +1239,10 @@ def scan_composer_lock(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
     if not isinstance(data, dict):
-        logger.warning("Failed to parse %s: top level is %s, not an object",
-                       path, type(data).__name__)
+        _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
     for section, scope in (("packages", "required"), ("packages-dev", "excluded")):
         entries = data.get(section)
@@ -1223,7 +1279,7 @@ def scan_composer_json_orphan(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return []
     if not isinstance(data, dict):
         return []
@@ -1329,7 +1385,7 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     if not isinstance(data, dict):
@@ -1338,10 +1394,7 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
         # STRING ("these examples have moved"). json.loads succeeds, and the
         # reader then crashed with AttributeError on data.get. Say it in the
         # same words as a parse failure, so it is visible, and carry on.
-        logger.warning(
-            "Failed to parse %s: top level is %s, not an object",
-            path, type(data).__name__,
-        )
+        _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
 
     # v2/v3 format: "packages" dict with node_modules paths
@@ -1483,19 +1536,41 @@ def scan_yarn_lock(path: Path) -> list[Dependency]:
     return deps
 
 
+_PNPM_ENV_KEYS = frozenset({"packageManagerDependencies", "configDependencies"})
+
+
+def _pnpm_env_document(data: dict[str, object]) -> bool:
+    """Whether a pnpm-lock.yaml document is pnpm's own environment: every
+    importer names only the package manager and pnpm's config dependencies."""
+    importers = data.get("importers")
+    if not isinstance(importers, dict) or not importers:
+        return False
+    return all(isinstance(imp, dict) and set(imp) <= _PNPM_ENV_KEYS
+               for imp in importers.values())
+
+
 def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
-    """Parse a pnpm pnpm-lock.yaml file (v6 and v9 formats)."""
+    """Parse a pnpm pnpm-lock.yaml file (v6 and v9 formats).
+
+    pnpm 9.7 and later may write two YAML documents (#300, home-assistant/core
+    ``tests/e2e/pnpm-lock.yaml``): first the lockfile of pnpm's own
+    environment (``packageManagerDependencies``, ``configDependencies`` —
+    pnpm itself for every platform, not the project's), then the project's.
+    The project's documents are read; pnpm's own environment is not the
+    product."""
     deps: list[Dependency] = []
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        documents = list(yaml.safe_load_all(path.read_text(encoding="utf-8")))
     except (yaml.YAMLError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
-    if not isinstance(data, dict):
-        return deps
-
-    packages = data.get("packages", {})
+    packages: dict[str, object] = {}
+    for data in documents:
+        if isinstance(data, dict) and not _pnpm_env_document(data):
+            found = data.get("packages")
+            if isinstance(found, dict):
+                packages.update(found)
     for key in packages:
         # v9 format: "name@version" (e.g. "lodash@4.17.21")
         # v6 format: "/name/version" (e.g. "/lodash/4.17.21")
@@ -1598,7 +1673,7 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     try:
         tree = xmlsafe.parse(path)   # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     root = tree.getroot()
@@ -2105,7 +2180,7 @@ def scan_alire_lock(path: Path) -> list[Dependency]:
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     # Primary: solution.state.<crate>.version
@@ -2186,7 +2261,7 @@ def scan_packages_lock_json(path: Path) -> list[Dependency]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (json.JSONDecodeError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
     frameworks = data.get("dependencies") if isinstance(data, dict) else None
     if not isinstance(frameworks, dict):
@@ -2265,7 +2340,7 @@ def _central_package_versions(start: Path) -> dict[str, str]:
             try:
                 root = xmlsafe.parse(props).getroot()   # no DOCTYPE, no entities
             except (ParseError, OSError) as exc:
-                logger.warning("Failed to parse %s: %s", props, exc)
+                _not_understood(props, exc)
                 return versions
             for el in root.iter():
                 if _msbuild_tag(el) == "PackageVersion" and el.get("Include"):
@@ -2293,7 +2368,7 @@ def scan_msbuild_project(path: Path) -> list[Dependency]:
     try:
         root = xmlsafe.parse(path).getroot()   # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
     central: dict[str, str] | None = None
     for el in root.iter():
@@ -2337,7 +2412,7 @@ def scan_packages_config(path: Path) -> list[Dependency]:
     try:
         root = xmlsafe.parse(path).getroot()   # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
     for el in root.iter():
         if _msbuild_tag(el) != "package":
@@ -2539,7 +2614,7 @@ def scan_libero_cxf(path: Path) -> list[Dependency]:
     try:
         root = xmlsafe.parse(path).getroot()   # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
-        logger.warning("Failed to parse %s: %s", path, exc)
+        _not_understood(path, exc)
         return deps
 
     fields: dict[str, str] = {}
@@ -2790,6 +2865,12 @@ def scan_directory(
             if scanner_key == "cmake":
                 all_deps.extend(_read_with(
                     "cmake", filename, scan_cmake, filepath, cmake_ctx=cmake_ctx,
+                ))
+            elif scanner_key == "requirements_txt":
+                # -r stays inside the scanned folder (#300, #327)
+                all_deps.extend(_read_with(
+                    scanner_key, filename, scan_requirements_txt, filepath,
+                    target_envs=target_envs, root=tree_root,
                 ))
             elif scanner_key in _MARKER_AWARE:
                 all_deps.extend(_read_with(
