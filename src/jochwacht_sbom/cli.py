@@ -526,6 +526,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         # network is said, and the bill names go.mod's versions as unresolved.
         console.print(f"[yellow]Go:[/yellow] {fg(note)}; the bill lists the go.mod "
                       "requirements instead, versions unresolved.", soft_wrap=True)
+    if stats.composer_lock_missing:
+        # #372: said at the very end, like the missing Go toolchain
+        from jochwacht_sbom.sbom.scanner import COMPOSER_LOCK_MISSING
+
+        click.get_current_context().call_on_close(
+            lambda: console.print(f"[yellow]PHP:[/yellow] {COMPOSER_LOCK_MISSING}",
+                                  soft_wrap=True))
     if stats.go_tool_missing:
         # #368: said where it is seen — at the very end of the run, whatever
         # path the run takes (bill, --dry-run, --output, --send).
@@ -580,7 +587,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 "[yellow]No supported build system found in this directory."
                 "[/yellow]\n"
                 "Recognised: Conan, vcpkg, CMake, Cargo, npm/yarn/pnpm, Python "
-                "(pip/poetry/uv/pipenv), Go, Maven/Gradle, Alire, Zephyr "
+                "(pip/poetry/uv/pipenv), Go, Maven/Gradle, PHP (composer), Alire, Zephyr "
                 "(west.yml), FPGA projects (Vivado/Libero/Quartus) — and "
                 "Yocto/Buildroot BUILD OUTPUT.\n"
                 "For Yocto/Buildroot: run the check in your BUILD directory "

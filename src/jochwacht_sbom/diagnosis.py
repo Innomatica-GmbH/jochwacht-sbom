@@ -82,7 +82,6 @@ UNSUPPORTED_MARKERS: dict[str, tuple[str, ...]] = {
     "cocoapods": ("Podfile", "Podfile.lock"),
     "dart-pub": ("pubspec.yaml", "pubspec.lock"),
     "rubygems": ("Gemfile", "Gemfile.lock"),
-    "composer": ("composer.json", "composer.lock"),
     "hex": ("mix.exs", "mix.lock", "rebar.config", "rebar.lock"),
     "haskell": ("stack.yaml", "cabal.project", "*.cabal"),
     "opam": ("dune-project", "*.opam"),
