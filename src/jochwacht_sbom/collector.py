@@ -324,6 +324,39 @@ def _requirements_read(root: Path) -> list[str]:
     return out
 
 
+def _requirements_incomplete(root: Path) -> list[str]:
+    """#301: each requirement line pip refuses, as ``file: line``."""
+    out: list[str] = []
+    for where, line in tree.requirements_incomplete():
+        try:
+            shown = where.resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            shown = where.name
+        out.append(strip_control_chars(f"{shown}: {line}"[:200]))
+    return out
+
+
+def is_placeholder(version: str) -> bool:
+    """#301 (kunde3, dcm4che): ``${project.version}`` is a property a reader
+    could not resolve, no version. No version of any ecosystem holds a $."""
+    return "$" in version
+
+
+def _drop_placeholder(dep: Any) -> None:
+    """The unresolved property moves to the declared range; the version and
+    the version of the purl go."""
+    if not is_placeholder(dep.version or ""):
+        return
+    dep.declared_range = dep.version.strip()
+    dep.version = ""
+    purl = dep.purl or ""
+    if "@" in purl:
+        # pkg:maven/g/a@${x}?type=jar -> pkg:maven/g/a?type=jar
+        head, tail = purl.split("@", 1)
+        cut = min((i for i in (tail.find("?"), tail.find("#")) if i >= 0), default=len(tail))
+        dep.purl = head + tail[cut:]
+
+
 def _not_understood_files(root: Path) -> list[str]:
     """#300: the files no reader understood, relative to the scanned folder,
     each with its reason; control characters removed (a file's text)."""
@@ -633,6 +666,8 @@ def collect_components(
         # Control-char hygiene FIRST (Befund 15 — a scanner once read colored
         # tool output), so the dedup key and the uploaded payload are clean.
         clean_dependency(dep)
+        if not dep.declared:
+            _drop_placeholder(dep)   # #301: ${…} is no version
         # Go went to go.sum (all versions) instead of the linked set — carry
         # the note into the payload so the server records it (CRA).
         if getattr(dep, "versions_unresolved", False):
@@ -801,7 +836,8 @@ def collect_components(
         # package.json without lockfile): the version stays empty, the range
         # is the property jochwacht:declared-range.
         declared = ""
-        if is_version_range(pdep.version):
+        # #301 (kunde3, dcm4che): an unresolved ${project.version} the same.
+        if is_version_range(pdep.version) or is_placeholder(pdep.version):
             declared, pdep.version = pdep.version.strip(), ""
         key = (_identity(pdep.name), pdep.version)
         if key in merged:
@@ -957,6 +993,7 @@ def collect_components(
         unreadable_files=tree.unreadable_names(),
         not_understood_files=_not_understood_files(path),
         requirements_read=_requirements_read(path),
+        requirements_incomplete=_requirements_incomplete(path),
         links_outside=tree.links_outside(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,

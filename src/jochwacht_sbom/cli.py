@@ -24,6 +24,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 
@@ -39,6 +40,9 @@ from jochwacht_sbom.sbom_out import (
     write_cyclonedx,
 )
 from jochwacht_sbom.upload import DEFAULT_SUBMIT_URL
+
+if TYPE_CHECKING:
+    from jochwacht_sbom.payload import CheckComponent
 
 _PRIVACY_URL = "https://jochwacht.dev/check-privacy"
 
@@ -799,6 +803,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             f"Not in the bill: {no_licence} of {len(real)} component(s) "
             f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
+    _say_without_version(real, stats.requirements_incomplete)
     if stats.checksums_not_read:
         console.print(
             f"Checksums that {', '.join(stats.checksums_not_read)} state(s) are not "
@@ -930,6 +935,43 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                       soft_wrap=True)
         click.get_current_context().exit(1)
     _print_upload_answer(answer, kept.relative_to(path), n_sent)
+
+
+def _say_without_version(real: list[CheckComponent], incomplete: list[str]) -> None:
+    """#301: how many components carry no version, and why where the bill
+    knows it — a range (package.json without lockfile), a Maven property the
+    pom.xml does not set, a requirement line pip refuses. Never a guess."""
+    from jochwacht_sbom.collector import is_placeholder
+    from jochwacht_sbom.sbom.scanner import is_version_range
+
+    without = [c for c in real if not c.version]
+    if not without:
+        return
+    ranges = [c for c in without if is_version_range(c.declared_range)
+              and not is_placeholder(c.declared_range)]
+    props = [c for c in without if is_placeholder(c.declared_range)]
+    why: list[str] = []
+    if ranges:
+        npm = [c for c in ranges if c.ecosystem == "npm"]
+        first = (npm or ranges)[0]
+        why.append(f"{len(ranges)} declared only as a range ({fg(first.name)} "
+                   f"{fg(first.declared_range)}), not as the version installed")
+        if npm:
+            # #301 (kunde3, oref0): package.json names ranges; the installed
+            # version stands only in a lockfile
+            why.append(f"for npm ({len(npm)}) only a lockfile (package-lock.json, "
+                       f"yarn.lock, pnpm-lock.yaml) gives exact versions")
+    if props:
+        first = props[0]
+        why.append(f"{len(props)} with a property the pom.xml does not set ({fg(first.name)} "
+                   f"{fg(first.declared_range)}; a parent POM is not read)")
+    console.print(f"Without a version: {len(without)} of {len(real)} component(s)"
+                  + (f"; {'; '.join(why)}." if why else "."), soft_wrap=True)
+    if incomplete:
+        console.print(
+            f"[yellow]Incomplete:[/yellow] pip refuses {len(incomplete)} requirement "
+            f"line(s), listed without a version: " + ", ".join(fg(n) for n in incomplete),
+            soft_wrap=True)
 
 
 def _marker_reason(reason: str) -> bool:

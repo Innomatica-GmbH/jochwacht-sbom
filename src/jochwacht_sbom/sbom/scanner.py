@@ -441,6 +441,11 @@ def scan_requirements_txt(
         parts = pep508_parts(anforderung)
         if parts:
             name, version, declared = parts
+            if not version and not pip_accepts(anforderung):
+                # #301 (kunde2): "requests==" names no version, pip refuses
+                # the line; the name stays, without a version, the line is said
+                tree.note_requirement_incomplete(path, anforderung.strip())
+                declared = ""
             dep = Dependency(
                 name=name,
                 version=version,
@@ -542,6 +547,18 @@ def pep440_version_fields(spec: str) -> tuple[str, str]:
         if m and "*" not in m.group(1):
             return m.group(1), ""
     return "", text
+
+
+def pip_accepts(requirement: str) -> bool:
+    """Whether pip's own grammar (``packaging``) reads *requirement*, the
+    marker cut: ``requests==`` and ``flask>=`` it refuses."""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    try:
+        Requirement(requirement.strip())
+    except InvalidRequirement:
+        return False
+    return True
 
 
 def pep508_parts(requirement: str) -> tuple[str, str, str] | None:

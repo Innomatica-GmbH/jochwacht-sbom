@@ -69,6 +69,7 @@ def reset_unreadable() -> None:
     _LINKS_OUT.clear()
     _NOT_UNDERSTOOD.clear()
     _REQUIREMENTS.clear()
+    _REQ_INCOMPLETE.clear()
 
 
 #: Resolved path → (path as given, why) of a file a reader could not
@@ -167,3 +168,18 @@ def note_requirements_dev(path: Path) -> None:
 def requirements_files() -> list[tuple[Path, int, bool]]:
     """``(path, own requirements, development material)``, by path."""
     return [(v[0], v[1], v[2]) for _, v in sorted(_REQUIREMENTS.items())]  # type: ignore[misc]
+
+
+#: (path, line) of a requirement pip refuses (#301, kunde2: ``requests==``):
+#: listed without a version, the line named in the output.
+_REQ_INCOMPLETE: list[tuple[Path, str]] = []
+
+
+def note_requirement_incomplete(path: Path, line: str) -> None:
+    if (path, line) not in _REQ_INCOMPLETE:
+        _REQ_INCOMPLETE.append((path, line))
+
+
+def requirements_incomplete() -> list[tuple[Path, str]]:
+    """``(file, line)`` of every requirement pip refuses, in reading order."""
+    return list(_REQ_INCOMPLETE)

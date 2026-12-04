@@ -128,6 +128,9 @@ class CheckStats(BaseModel):
     #: Every pip requirements file read, relative, with its own number of
     #: requirements and its role (#300, coordination 04.12.2026). Local only.
     requirements_read: list[str] = Field(default_factory=list, exclude=True)
+    #: Requirement lines pip refuses (#301: ``requests==``), as
+    #: ``file: line``; their component carries no version. Local only.
+    requirements_incomplete: list[str] = Field(default_factory=list, exclude=True)
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)
