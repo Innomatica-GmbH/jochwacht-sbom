@@ -35,6 +35,7 @@ from jochwacht_sbom.core.log import SafeConsole, fg
 from jochwacht_sbom.sbom_out import (
     SPEC_VERSION,
     SPEC_VERSIONS,
+    UPLOAD_PRODUCT_FALLBACK,
     classify_existing,
     upload_bytes,
     write_cyclonedx,
@@ -131,8 +132,9 @@ _stdout = SafeConsole(soft_wrap=True)
     "sbom_path",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help="Where to write the CycloneDX SBOM (default: ./sbom.cdx.json). An "
-    "existing file is never silently overwritten.",
+    help="Where to write the CycloneDX SBOM (default: ./sbom.cdx.json). An SBOM "
+    "this tool wrote there before is replaced, and the run says so; any other "
+    "file is left untouched (exit 1).",
 )
 @click.option("--code", default="", hidden=True,
               help="Gone with the free report (ends with a message).")
@@ -834,9 +836,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             console.print(
                 "[dim]-- the SBOM that --send would upload (nothing was sent); serialNumber "
                 "and timestamp are new on every run: --[/dim]", soft_wrap=True)
-            sys.stdout.flush()
-            sys.stdout.buffer.write(data)   # the bytes themselves, never re-formatted
-            sys.stdout.buffer.flush()
+            if not product and not (stats.build_product and stats.build_product[0]):
+                # #302 (kunde1): a stand-in is said as one
+                console.print(
+                    f"[dim]metadata.component.name \"{UPLOAD_PRODUCT_FALLBACK}\" stands in "
+                    f"for the product: the build names none and no --product is given "
+                    f"(the upload never names the scanned folder).[/dim]", soft_wrap=True)
+            _write_stdout(data)
             console.print(f"[dim]Privacy notice: {_PRIVACY_URL}[/dim]")
             return
         if output is not None:
@@ -935,6 +941,29 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                       soft_wrap=True)
         click.get_current_context().exit(1)
     _print_upload_answer(answer, kept.relative_to(path), n_sent)
+
+
+def _write_stdout(data: bytes) -> None:
+    """The bytes of --dry-run on standard output. #302 (kunde1, exit 120
+    without a word; 0.22 called it "a defect in the tool"): a reader that
+    closes the pipe early (``| head``) or a full device is said as such,
+    exit 1, no diagnosis file."""
+    try:
+        sys.stdout.flush()
+        sys.stdout.buffer.write(data)   # the bytes themselves, never re-formatted
+        sys.stdout.buffer.flush()
+    except OSError as exc:
+        # Python would fail again flushing stdout at exit (exit 120)
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+        why = exc.strerror or type(exc).__name__
+        console.print(
+            f"[red]Error:[/red] the SBOM of --dry-run could not be written to the standard "
+            f"output ({fg(why)}): its reader closed it early (a pipe into head?) or the "
+            f"device is full. The output is incomplete; nothing was sent. The whole "
+            f"upload as a file: --output FILE.", soft_wrap=True)
+        sys.exit(1)
 
 
 def _say_without_version(real: list[CheckComponent], incomplete: list[str]) -> None:
