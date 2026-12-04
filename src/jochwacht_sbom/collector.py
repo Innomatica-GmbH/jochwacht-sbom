@@ -47,8 +47,20 @@ from jochwacht_sbom.sbom.scanner import (
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from jochwacht_sbom.sbom.markers import TargetEnv
 
-#: Lockfiles that state a checksum per package which no reader takes over yet.
-CHECKSUMS_NOT_READ = frozenset({"Cargo.lock", "yarn.lock", "pnpm-lock.yaml", "go.sum"})
+#: Lockfiles whose per-package value is no checksum of the package (#417):
+#: go.sum's h1: is the Go directory hash (kept as jochwacht:go-h1); Yarn
+#: Berry's checksum hashes yarn's own cache archive.
+GO_SUM_NOTE = "go.sum"
+YARN_BERRY_NOTE = "yarn.lock (Berry)"
+
+
+def _yarn_berry(lock: Path) -> bool:
+    """Whether a yarn.lock is Berry's (``__metadata:`` near the top)."""
+    try:
+        with lock.open("rb") as fh:
+            return b"\n__metadata:" in b"\n" + fh.read(4096)
+    except OSError:
+        return False
 
 #: Deterministic pipeline tiers that need no tooling on the host.
 _DEFAULT_TIERS = frozenset({2, 4})
@@ -987,10 +999,13 @@ def collect_components(
     else:
         lifecycle = ""
 
-    # Lockfiles that state checksums the readers do not take over (0.22.0-a).
-    unread_sums = {p.name for p in manifest_files} & CHECKSUMS_NOT_READ
-    if any((p.parent / "go.sum").is_file() for p in manifest_files if p.name == "go.mod"):
-        unread_sums.add("go.sum")
+    # Lockfiles whose value per package is no checksum of it (#417).
+    unread_sums: set[str] = set()
+    if any(p.name == "go.sum" or (p.name == "go.mod" and (p.parent / "go.sum").is_file())
+           for p in manifest_files):
+        unread_sums.add(GO_SUM_NOTE)
+    if any(p.name == "yarn.lock" and _yarn_berry(p) for p in manifest_files):
+        unread_sums.add(YARN_BERRY_NOTE)
     stats = CheckStats(
         checksums_not_read=sorted(unread_sums),
         build_files_scanned=len(

@@ -810,10 +810,18 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"Not in the bill: {no_licence} of {len(real)} component(s) "
             f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
     _say_without_version(real, stats.requirements_incomplete)
-    if stats.checksums_not_read:
+    from jochwacht_sbom.collector import GO_SUM_NOTE, YARN_BERRY_NOTE
+
+    if GO_SUM_NOTE in stats.checksums_not_read:
+        # #417 (coordination 04.12.2026): h1: is no checksum of a file
         console.print(
-            f"Checksums that {', '.join(stats.checksums_not_read)} state(s) are not "
-            f"taken over by this collector.", soft_wrap=True)
+            "go.sum states the Go directory hash (h1:), no checksum of a file: it stands "
+            "as the property jochwacht:go-h1, the Go components count as without a "
+            "checksum.", soft_wrap=True)
+    if YARN_BERRY_NOTE in stats.checksums_not_read:
+        console.print(
+            "yarn.lock (Yarn Berry) states checksums of yarn's own cache archive, not of "
+            "the published package: not taken over.", soft_wrap=True)
     if per_file:
         # 0.22.0-a: stated, but per wheel, not for the package as a whole
         console.print(
