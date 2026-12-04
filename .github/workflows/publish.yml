@@ -32,10 +32,19 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # release/v1
   # The forwarding shell jochwacht-sbom 0.9.0 was published once (its last
   # release); PyPI refuses re-uploads, so that job is gone.
+  # One standalone binary per architecture (#320): aarch64 on GitHub's ARM
+  # runner, from the same hashed locks (they carry the aarch64 wheels). Each
+  # proves on its own machine that it writes the same bill as the installed
+  # wheel, then hands its files to the release job.
   binary:
     needs: gate
-    runs-on: ubuntu-22.04   # aeltere glibc = laeuft auf mehr Zielsystemen
-    permissions: { contents: write }
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, arch: x86_64 }       # aeltere glibc = laeuft auf mehr Zielsystemen
+          - { runner: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -47,8 +56,10 @@ jobs:
       - run: pyinstaller jochwacht-sbom.spec --clean --noconfirm
       - run: |
           VERSION=${GITHUB_REF_NAME#v}
-          BIN=jochwacht-sbom-$VERSION-linux-x86_64
+          BIN=jochwacht-sbom-$VERSION-linux-${{ matrix.arch }}
           mv dist/jochwacht-sbom "dist/$BIN"
+          # The binary writes the same bill as the installed wheel (#320).
+          python ci/release/same_bill.py "dist/$BIN" jochwacht-sbom
           # The binary's own SBOM: Python and every bundled library, from
           # PyInstaller's table of contents and this locked environment.
           python ci/release/binary_sbom.py --toc build/jochwacht-sbom \
@@ -56,6 +67,20 @@ jobs:
             --version "$VERSION" -o "dist/$BIN.cdx.json"
           ( cd dist && sha256sum "$BIN" > "$BIN.sha256" \
                     && sha256sum "$BIN.cdx.json" > "$BIN.cdx.json.sha256" )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: binary-${{ matrix.arch }}
+          path: dist/jochwacht-sbom-*
+          if-no-files-found: error
+  # One release with the files of every architecture, written once.
+  release:
+    needs: binary
+    runs-on: ubuntu-22.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with: { pattern: "binary-*", path: dist, merge-multiple: true }
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           name: jochwacht-sbom ${{ github.ref_name }}
