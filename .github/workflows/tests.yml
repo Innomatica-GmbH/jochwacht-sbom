@@ -20,6 +20,34 @@ jobs:
           fi
       - name: the release locks pass the gate
         run: sh ci/release/gate.sh -r ci/release/runtime.txt -r ci/release/build.txt
+  # The standalone binary on both architectures, on every push and pull
+  # request, built as publish.yml builds it and published nowhere (#320,
+  # coordination 04.12.2026): a broken aarch64 build shows here, not at the tag.
+  binary:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, arch: x86_64 }
+          - { runner: ubuntu-22.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with: { python-version: "3.12" }
+      - run: pip install --require-hashes -r ci/release/runtime.txt -r ci/release/build.txt
+      - run: pip install --no-deps --no-build-isolation .
+      - run: pyinstaller jochwacht-sbom.spec --clean --noconfirm
+      - run: |
+          BIN=jochwacht-sbom-ci-linux-${{ matrix.arch }}
+          mv dist/jochwacht-sbom "dist/$BIN"
+          file "dist/$BIN"
+          "dist/$BIN" --version
+          python ci/release/same_bill.py "dist/$BIN" jochwacht-sbom
+          python ci/release/binary_sbom.py --toc build/jochwacht-sbom \
+            --binary "dist/$BIN" --lock ci/release/runtime.txt --lock ci/release/build.txt \
+            --version 0.0.0-ci -o "dist/$BIN.cdx.json"
   test:
     # Our audience is hybrid: a .NET developer sits in front of Windows. The
     # collector had never run there (order idee-fehlerrueckmeldung-sammler,

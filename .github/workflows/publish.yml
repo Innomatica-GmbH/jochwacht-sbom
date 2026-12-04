@@ -17,11 +17,14 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install --require-hashes -r ci/release/audit.txt
       - run: sh ci/release/gate.sh -r ci/release/runtime.txt -r ci/release/build.txt
-  pypi:
+      # The release job reads them after PyPI; missing, they stop it here.
+      - run: test -s ".github/release-notes/$GITHUB_REF_NAME.md"
+  # The wheel and the sdist are built first and published last: nothing goes
+  # out before every build (wheel, x86_64 and aarch64 binary) has passed.
+  wheel:
     needs: gate
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions: { id-token: write }   # PyPI Trusted Publishing
+    runs-on: ubuntu-22.04
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -29,6 +32,16 @@ jobs:
       # The build backend from the lock, not whatever the index has today.
       - run: pip install --require-hashes -r ci/release/build.txt
       - run: python -m build --no-isolation
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with: { name: python-dist, path: dist/, if-no-files-found: error }
+  pypi:
+    needs: [wheel, binary]   # binary = every leg of its matrix
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: { id-token: write }   # PyPI Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with: { name: python-dist, path: dist }
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # release/v1
   # The forwarding shell jochwacht-sbom 0.9.0 was published once (its last
   # release); PyPI refuses re-uploads, so that job is gone.
@@ -73,8 +86,9 @@ jobs:
           path: dist/jochwacht-sbom-*
           if-no-files-found: error
   # One release with the files of every architecture, written once.
+  # After PyPI: a failed GitHub release can be run again, a PyPI upload not.
   release:
-    needs: binary
+    needs: [binary, pypi]
     runs-on: ubuntu-22.04
     permissions: { contents: write }
     steps:
