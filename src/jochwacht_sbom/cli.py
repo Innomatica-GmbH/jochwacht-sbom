@@ -11,15 +11,18 @@ Usage:
 
 Exit codes: 0 = success, 1 = error (including a defect in a reader — the
 bill is incomplete, a local diagnosis file is written), 2 = no supported
-build system found. ``status``: 0 = the light (with purpose build it never
-refuses), 1 = purpose release and the version must not be released, 2 = an
-error, a later upload replaced this one, or still compared when --wait is over.
+build system found, 3 = sent and accepted, but Jochwacht could not read the
+SBOM in (ingest_failed, with its reason). ``status``: 0 = the light (with
+purpose build it never refuses), 1 = purpose release and the version must not
+be released, 2 = an error, a later upload replaced this one, or still read in
+or compared when --wait is over, 3 = ingest_failed.
 """
 
 from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 import click
@@ -112,6 +115,14 @@ _stdout = SafeConsole(soft_wrap=True)
     "together with --send.",
 )
 @click.option(
+    "--ingest-wait",
+    type=click.IntRange(min=0),
+    default=300,
+    show_default=True,
+    help="With --send: seconds to wait while Jochwacht reads the accepted SBOM in, "
+    "then the result (added, removed). Longer: jochwacht-sbom status --wait.",
+)
+@click.option(
     "--sbom",
     "sbom_path",
     type=click.Path(dir_okay=False, path_type=Path),
@@ -198,6 +209,7 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     commit: str,
     never_send: bool,
     assume_yes: bool,
+    ingest_wait: int,
     sbom_path: Path | None,
     code: str,
     voucher: str,
@@ -232,6 +244,7 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
             commit=commit,
             never_send=never_send,
             assume_yes=assume_yes,
+            ingest_wait=ingest_wait,
             sbom_path=sbom_path,
             spec_version=spec_version,
             code=code,
@@ -354,6 +367,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     commit: str = "",
     never_send: bool = False,
     assume_yes: bool = False,
+    ingest_wait: int = 300,
     sbom_path: Path | None = None,
     code: str,
     voucher: str,
@@ -880,14 +894,36 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
 
         commit = git_head(path)
     version = api.UploadVersion(label=label, kind=kind, commit=commit, built_at=api.built_now())
-    answer = api.Client(api_base, api_key).upload(upload_copy.read_bytes(), product=product,
-                                                  version=version)
+    client = api.Client(api_base, api_key)
+    answer = client.upload(upload_copy.read_bytes(), product=product, version=version)
     if assume_yes:
         # --yes asks nothing, but still says which file left the house.
         console.print(
             f"uploaded: {fg(upload_copy.relative_to(path).as_posix())} "
             f"({n_sent} components)", soft_wrap=True)
+    # #407: accepted is not read in; the result comes from the upload's status.
+    answer = api.wait_for_ingest(
+        client, answer, wait=ingest_wait,
+        progress=lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True))
     kept = api.save_last_upload(path, api_base, answer, components=n_sent)
+    state = answer.get("state")
+    if state == api.INGEST_FAILED:
+        console.print(f"[red]Error:[/red] {fg(api.ingest_failed_line(answer))}",
+                      soft_wrap=True)
+        click.get_current_context().exit(api.EXIT_INGEST_FAILED)
+    if state == api.INGESTING:
+        console.print(
+            f"[green]Sent.[/green] Upload {fg(str(answer.get('sbom_upload_public_id', '?')))} "
+            f"accepted, not yet read in after {ingest_wait} s. The result and the light: "
+            f"[bold]jochwacht-sbom status --wait 600[/bold] in this directory.",
+            soft_wrap=True)
+        return
+    if answer.get("confirmation_pending") is True:
+        # #407: up to 0.22 the answer 409 sbom_correction_pending of the send;
+        # now a result of the status, with the same exit code 1.
+        console.print(f"[red]Error:[/red] {fg(api.confirmation_line(answer))}",
+                      soft_wrap=True)
+        click.get_current_context().exit(1)
     _print_upload_answer(answer, kept.relative_to(path), n_sent)
 
 
@@ -897,25 +933,38 @@ def _marker_reason(reason: str) -> bool:
     return "target environment" in reason
 
 
-def _print_upload_answer(answer: dict[str, object], kept: Path, n_sent: int) -> None:
-    """What the service received (UploadResult) — never what it found."""
+def _print_upload_answer(answer: dict[str, object], kept: Path | None,
+                         n_sent: int | None, *, lead: str = "[green]Sent.[/green]") -> None:
+    """What the service received (UploadResult) — never what it found.
+    *kept* None: the lines of ``status``, without the pointer to it."""
     upload_id = fg(str(answer.get("sbom_upload_public_id", "?")))
     where = (f"version {fg(str(answer.get('label', '?')))} ({fg(str(answer.get('kind', '?')))}) "
              f"of {fg(str(answer.get('product_public_id', '?')))}")
     if answer.get("unchanged") is True:
-        console.print(f"[green]Sent.[/green] Upload {upload_id}: {where} — the same content "
+        console.print(f"{lead} Upload {upload_id}: {where} — the same content "
                       f"as the SBOM in force; nothing new stored.", soft_wrap=True)
     else:
+        many = f", {n_sent} components" if n_sent is not None else ""
         console.print(
-            f"[green]Sent.[/green] Upload {upload_id}: {where}, {n_sent} components "
+            f"{lead} Upload {upload_id}: {where}{many} "
             f"({fg(str(answer.get('added', 0)))} added, "
             f"{fg(str(answer.get('removed', 0)))} removed against the SBOM in force).",
+            soft_wrap=True)
+    if answer.get("replaced") is True and answer.get("unchanged") is not True:
+        # #394: replacing the bill of an existing version is said in its own
+        # line, not only in the counts; a tag in the field never gets here
+        # (it waits for the portal, 409 sbom_correction_pending).
+        console.print(
+            f"[yellow]Replaced:[/yellow] the SBOM in force of version "
+            f"{fg(str(answer.get('label', '?')))} ({fg(str(answer.get('removed', 0)))} "
+            f"removed, {fg(str(answer.get('added', 0)))} added). A branch or a tag in "
+            f"development may be replaced; a tag in the field waits for the portal.",
             soft_wrap=True)
     if answer.get("check_deferred") is True:
         console.print("The uploads of this product for today are used up: the SBOM counts, "
                       "its TR-03183 check waits.", soft_wrap=True)
     href = answer.get("light_href")
-    if href:
+    if href and kept is not None:
         console.print(
             f"The light: [bold]jochwacht-sbom status[/bold] in this directory "
             f"(answer kept in {fg(str(kept))}), or "
@@ -926,7 +975,8 @@ def _print_upload_answer(answer: dict[str, object], kept: Path, n_sent: int) -> 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option("--wait", type=click.IntRange(min=0), default=600, show_default=True,
-              help="Seconds to wait while the version is still compared (503) or the "
+              help="Seconds to wait while the upload is read in or the version compared "
+              "(503) or the "
               "key's call limit is reached (429), asking again after Retry-After. "
               "0 asks once.")
 @click.option("--purpose", type=click.Choice(api.PURPOSES), default=None,
@@ -956,7 +1006,9 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
     Exit 0: the light (green, yellow, orange or red; with purpose build it
     never refuses). Exit 1: purpose release and the version must not be
     released. Exit 2: an error, a later upload replaced this one, or the
-    version is still compared when --wait is over. The ready line of the
+    upload is still read in or compared when --wait is over. Exit 3:
+    Jochwacht could not read the upload in (ingest_failed, with its reason);
+    the SBOM in force stays monitored. The ready line of the
     answer is always printed. The key comes from JOCHWACHT_API_KEY.
     """
     try:
@@ -967,6 +1019,7 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
         href: str | None = status_href or None
         kind = ""
         components = 0   # of the saved upload, for the progress line
+        upload: dict[str, object] | None = None   # saved answer under #407
         # The address comes only from JOCHWACHT_API_URL or the default — never
         # from the saved file: a checked-in .jochwacht/last-upload.json of a
         # foreign repository would otherwise send the key to its host.
@@ -992,6 +1045,8 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
             if isinstance(answer, dict):
                 href = answer.get("light_href") or None
                 kind = str(answer.get("kind") or "")
+                if "state" in answer:
+                    upload = answer
             if href is None:
                 msg = (f"{api.LAST_UPLOAD} holds no light address (light_href); send again "
                        f"with this version of jochwacht-sbom.")
@@ -1001,11 +1056,32 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
         chosen = (purpose or os.environ.get(api.PURPOSE_ENV, "").strip().lower()
                   or ("release" if kind == "tag" else "build"))
         path = api.status_path(href, product=product if by_version else "", label=release,
-                               purpose=chosen)
+                               purpose=chosen, base=base)
         client = api.Client(base, api.api_key())
-        result = api.wait_for_status(
-            client, path=path, wait=wait, components=components,
-            progress=lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True))
+        say = lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True)  # noqa: E731
+        left = float(wait)
+        if upload is not None:
+            # #407: the state of the upload first (status_href), then the light.
+            started = time.monotonic()
+            upload = api.wait_for_ingest(client, upload,
+                                         wait=wait, progress=say)
+            left = max(0.0, wait - (time.monotonic() - started))
+            if upload.get("state") == api.INGEST_FAILED:
+                result = api.StatusResult(api.EXIT_INGEST_FAILED,
+                                          api.ingest_failed_line(upload))
+            elif upload.get("state") == api.INGESTING:
+                result = api.StatusResult(2, api.not_yet_ingested(wait))
+            else:
+                if upload.get("confirmation_pending") is True:
+                    console.print(fg(api.confirmation_line(upload)), soft_wrap=True)
+                else:
+                    _print_upload_answer(upload, None, None, lead="Ingested.")
+                result = None
+        else:
+            result = None
+        if result is None:
+            result = api.wait_for_status(
+                client, path=path, wait=left, components=components, progress=say)
     except api.ApiError as exc:
         console.print(f"[red]Error:[/red] {fg(exc)}", soft_wrap=True)
         sys.exit(2)

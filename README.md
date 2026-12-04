@@ -169,7 +169,7 @@ reads the light of that upload — for example as two steps of a CI pipeline:
 export JOCHWACHT_API_KEY=…            # from a secret of your pipeline, never on the command line
 export JOCHWACHT_PRODUCT=prd_…        # your product in the portal (its id or its name)
 jochwacht-sbom . --send --yes --release 1.4.2 --version-kind tag   # writes sbom.cdx.json and sends it
-jochwacht-sbom status --wait 600      # 0 the light, 1 a tag that must not be released, 2 error
+jochwacht-sbom status --wait 600      # 0 the light, 1 a tag that must not be released, 2 error, 3 not read in
 ```
 
 The variables of the portal's CI step work as they are: `JOCHWACHT_VERSION`
@@ -218,8 +218,8 @@ user name is in it.
   in the upload; the local bill keeps the version the build states and
   carries a differing label beside it. A new label is a new version; the same
   label of a branch is replaced by every upload; a tag in the field that gets
-  other content waits until a person confirms it in the portal (`409
-  sbom_correction_pending`, the answer names the page). Over your package's
+  other content waits until a person confirms it in the portal (the run
+  names the page and ends with exit 1). Over your package's
   uploads per product and day the SBOM counts all the same, and its TR-03183
   check waits; the output says so.
 - Whether an upload is a new version is decided by the components alone
@@ -246,21 +246,38 @@ user name is in it.
 - The service takes an SBOM of up to 20 MB and 10 000 components. A file over
   20 MB is not sent; more components are refused by the service (`422
   sbom_too_many_components`).
+- Accepted is not yet read in. The service answers the send with the upload
+  `upl_…` and its state: `ingesting`, `ingested` or `ingest_failed`. The
+  result (added, removed, unchanged, replaced, waiting for confirmation) comes
+  from the upload's status (`status_href`), never from the first answer.
+  `--send` asks it until the SBOM is read in, at most `--ingest-wait` seconds
+  (default 300, a line on stderr once a minute). After that time the run ends
+  with exit 0 and points to `jochwacht-sbom status`. If the service cannot
+  read the SBOM in, the run ends with exit 3 and names the service's reason
+  (`Ingest failed (<code>): …`); the SBOM in force stays monitored. An SBOM
+  that replaces the one in force of an existing version is said in its own
+  line ("Replaced: the SBOM in force of version 3.0.0-beta.4 (1187 removed,
+  98 added)"). A service from before this contract answers with the result
+  at once, and the run reads it as before.
 - The answer of the send is kept in `.jochwacht/last-upload.json` (without the
   key). It names the light of THIS upload (`light_href`), so two pipelines on
   one branch never read each other's light. `status` must run in the same
   directory, or get `--status-href`; without a saved answer, `--product prd_…`
   with `--release` asks the light of that version.
-- `status` prints the ready line of the light and asks again while the
-  version is still compared (`503 light_pending`) or the key's call limit is
+- `status` first asks the state of the saved upload until it is read in
+  and prints its result on stderr, then the light. It prints the ready line
+  of the light and asks again while the upload is still read in (`503
+  upload_ingesting`) or the version is still compared (`503 light_pending`) or the key's call limit is
   reached (`429`), after Retry-After, until `--wait` seconds are over. While
   it waits it says so on stderr once a minute ("waiting: light_pending (1300
   components), 2 of 15 min"); stdout keeps only the ready line. Exit 0:
   the light, green to red — with `--purpose build` it never refuses. Exit 1:
   `--purpose release` and the version must not be released (`422
   release_blocked`: fix before release, or a licence your rule forbids).
-  Exit 2: an error, a later upload of the version replaced this one, or still
-  compared when `--wait` is over. Without `--purpose`, a tag is asked with
+  Exit 2: an error, a later upload of the version replaced this one, a
+  change that waits for confirmation in the portal, or still read in
+  ("Not yet ingested: …") or compared when `--wait` is over. Exit 3: the
+  service could not read the upload in (`ingest_failed`, with its reason). Without `--purpose`, a tag is asked with
   `release` and a branch with `build`.
 - You can send your own SBOM with `curl` instead; the setup page in the portal
   shows the two lines.
@@ -346,7 +363,12 @@ plain traceback set `JOCHWACHT_SBOM_TRACEBACK=1` (the pre-rename
 |------|---------|
 | 0    | success |
 | 1    | error (network, a crashed reader — the bill is incomplete, diagnosis file written, …) |
-| 2    | no supported build system found — declare dependencies manually in `jochwacht-deps.yaml`; markers of unread build systems are named |
+| 2    | no supported build system found — declare dependencies manually in `jochwacht-deps.yaml`; markers of unread build systems are named; with `--send` and no terminal, nothing sent |
+| 3    | with `--send`: accepted, but Jochwacht could not read the SBOM in (`ingest_failed`, with its reason) |
+
+`jochwacht-sbom status`: 0 the light, 1 `--purpose release` and the version
+must not be released, 2 an error or still read in or compared when `--wait`
+is over, 3 not read in (`ingest_failed`).
 
 ## Privacy
 
