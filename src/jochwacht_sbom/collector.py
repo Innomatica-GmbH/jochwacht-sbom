@@ -34,7 +34,11 @@ from jochwacht_sbom.sbom.classify import (
     is_invalid_name,
     strip_control_chars,
 )
-from jochwacht_sbom.sbom.scanner import is_test_material_part, scan_directory_recursive
+from jochwacht_sbom.sbom.scanner import (
+    GO_UNRESOLVED,
+    is_test_material_part,
+    scan_directory_recursive,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from jochwacht_sbom.sbom.markers import TargetEnv
@@ -558,6 +562,7 @@ def collect_components(
 
     go_versions_unresolved = False
     go_notes: list[str] = []   # why go list gave no linked set (offline, G-NET)
+    go_tool_missing = False    # a go.mod read without toolchain and vendor/ (#368)
     # Files the lockfile/manifest path read (west.yml, uv.lock, …): they
     # count as build files too — a read west.yml is a build system found,
     # even when no component of it survives the filters.
@@ -576,6 +581,8 @@ def collect_components(
             why = getattr(dep, "versions_unresolved_why", "")
             if why and why not in go_notes:
                 go_notes.append(why)
+            if dep.properties.get("version-unresolved") == GO_UNRESOLVED:
+                go_tool_missing = True
         if not dep.declared and _not_component(dep.name, dep.ecosystem):
             continue  # ${ARGN} or the project depending on itself
         # A find_package behind an off-by-default option is an ALTERNATIVE —
@@ -690,7 +697,15 @@ def collect_components(
     # `GStreamer_video` for what the lockfile calls `gstreamer`);
     # only the identity key above is exact.
     seen_names = {normalize_dep_name(name) for name, _version in merged}
+    # A go.mod the Go reader of path 1 read (#368) is answered there: the
+    # built set, vendor/modules.txt, or the marked requirements. The
+    # pipeline's go.mod reader would add every requirement that is NOT built
+    # again (coredns with Go: 11 pkg:generic entries beside the 120 built).
+    go_mods_read = {f.resolve() for f in manifest_files if f.name == "go.mod"}
     for pdep in pipeline_deps:
+        if (pdep.detection_method == "structured-gomod" and pdep.source_file
+                and Path(pdep.source_file).resolve() in go_mods_read):
+            continue
         pdep.name = strip_control_chars(pdep.name)
         # The Maven parser of the pipeline writes "group:artifact", the
         # lockfile path and the purl "group/artifact": one spelling, or the
@@ -853,6 +868,7 @@ def collect_components(
         lifecycle=lifecycle,
         go_versions_unresolved=go_versions_unresolved,
         go_notes=[strip_control_chars(n) for n in go_notes],
+        go_tool_missing=go_tool_missing,
         oversized_files=file_limit.skipped_names(),
         # One build that names its product: that is the product (as the suite
         # writes it); of several builds, none is "the" product.

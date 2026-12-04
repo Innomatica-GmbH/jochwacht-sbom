@@ -523,9 +523,16 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
 
     for note in stats.go_notes:
         # go list runs offline (G-NET): what it could not resolve without the
-        # network is said, and the bill names go.sum's versions as unresolved.
-        console.print(f"[yellow]Go:[/yellow] {fg(note)}; the bill lists go.sum instead, "
-                      "versions unresolved.", soft_wrap=True)
+        # network is said, and the bill names go.mod's versions as unresolved.
+        console.print(f"[yellow]Go:[/yellow] {fg(note)}; the bill lists the go.mod "
+                      "requirements instead, versions unresolved.", soft_wrap=True)
+    if stats.go_tool_missing:
+        # #368: said where it is seen — at the very end of the run, whatever
+        # path the run takes (bill, --dry-run, --output, --send).
+        from jochwacht_sbom.sbom.scanner import GO_TOOL_MISSING
+
+        click.get_current_context().call_on_close(
+            lambda: console.print(f"[yellow]Go:[/yellow] {GO_TOOL_MISSING}", soft_wrap=True))
 
     for warning in stats.build_warnings:
         # What a build directory could not prove is said, never only logged

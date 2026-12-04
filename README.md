@@ -120,7 +120,16 @@ code of the project is run, and the tools the default run calls do not use
 the network: `pkg-config`, `dpkg` and `rpm` for the versions of system
 libraries, and `go list`, which runs offline — it reads only your local Go
 module cache and never downloads a module or a toolchain (when something is
-missing there, the run says so and lists go.sum).
+missing there, the run says so).
+
+**Go: the built modules.** With Go installed, the bill holds the modules
+`go list -deps` names for the build, one version each. Without Go, a
+`vendor/modules.txt` is the list. Without either, the bill holds the
+`require` lines of `go.mod`, each marked `jochwacht:version-unresolved`, and
+the run ends with "Go toolchain missing". go.sum is not a list of the build
+and is no longer read as one. The Go standard library stands as
+`pkg:golang/stdlib@<version>`, with the version of the toolchain or of
+`go.mod`, and where it came from.
 
 **Nothing leaves your machine.** The default run transmits nothing.
 
