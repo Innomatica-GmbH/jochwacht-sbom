@@ -256,7 +256,8 @@ is no longer offered; with `--send` they end with a message.
 ## What it reads
 
 - dependencies from lockfiles and build files: Conan, vcpkg, CMake, Cargo,
-  npm/yarn/pnpm, Python incl. uv, Go, Maven/Gradle, Meson, Alire, .NET/NuGet
+  npm/yarn/pnpm, Python incl. uv, Go, Maven/Gradle, PHP (`composer.lock`),
+  Meson, Alire, .NET/NuGet
   (`packages.lock.json`, `<PackageReference>` in project files,
   `packages.config`) and more,
 - **Zephyr workspaces**: the `west.yml` module manifest — every module

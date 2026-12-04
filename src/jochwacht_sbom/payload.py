@@ -171,6 +171,8 @@ class CheckStats(BaseModel):
     #: A Go module was read without toolchain and without vendor/: its part of
     #: the bill is go.mod's requirements, not the built set (#368). Local only.
     go_tool_missing: bool = Field(default=False, exclude=True)
+    #: A composer.json was read without composer.lock (#372). Local only.
+    composer_lock_missing: bool = Field(default=False, exclude=True)
 
 
 class CheckPayload(BaseModel):

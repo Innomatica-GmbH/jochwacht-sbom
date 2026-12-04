@@ -229,6 +229,7 @@ def _make_purl(ecosystem: str, name: str, version: str) -> str:
         "gradle": "maven",
         "alire": "alire",
         "nuget": "nuget",
+        "composer": "composer",
     }
     purl_type = type_map.get(ecosystem, "generic")
 
@@ -1123,6 +1124,90 @@ def scan_cargo_lock(path: Path) -> list[Dependency]:
             ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
+    return deps
+
+
+#: What composer.json requires that is the platform, not a package.
+_COMPOSER_PLATFORM = re.compile(
+    r"^(php(-64bit|-ipv6|-zts|-debug)?|hhvm|ext-.+|lib-.+|composer(-plugin-api|-runtime-api)?)$")
+#: The note of a composer.json read without composer.lock (#372).
+COMPOSER_UNRESOLVED = "composer.json requirement; composer.lock missing"
+COMPOSER_LOCK_MISSING = ("composer.lock missing: the PHP part of the bill holds the "
+                         "requirements of composer.json without versions. Commit "
+                         "composer.lock (composer install writes it) and scan again.")
+
+
+def _composer_version(raw: object) -> str:
+    """Composer writes "v1.2.3" for a tag named so; the purl takes 1.2.3."""
+    v = str(raw or "").strip()
+    return v[1:] if re.match(r"^v\d", v) else v
+
+
+def scan_composer_lock(path: Path) -> list[Dependency]:
+    """PHP: composer.lock (#372). ``packages`` ship, ``packages-dev`` are
+    excluded; ``pkg:composer/<vendor>/<name>@<version>``; licence and
+    ``dist.shasum`` (SHA-1) as the lockfile states them."""
+    deps: list[Dependency] = []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Failed to parse %s: %s", path, exc)
+        return deps
+    if not isinstance(data, dict):
+        logger.warning("Failed to parse %s: top level is %s, not an object",
+                       path, type(data).__name__)
+        return deps
+    for section, scope in (("packages", "required"), ("packages-dev", "excluded")):
+        entries = data.get(section)
+        for pkg in entries if isinstance(entries, list) else []:
+            if not isinstance(pkg, dict) or not isinstance(pkg.get("name"), str):
+                continue
+            name = pkg["name"].strip().lower()
+            version = _composer_version(pkg.get("version"))
+            if not name or not version:
+                continue
+            licence = pkg.get("license")
+            names = [x for x in licence if isinstance(x, str)] if isinstance(licence, list) \
+                else ([licence] if isinstance(licence, str) else [])
+            dist = pkg.get("dist")
+            shasum = dist.get("shasum") if isinstance(dist, dict) else None
+            deps.append(Dependency(
+                name=name, version=version, ecosystem="composer",
+                purl=_make_purl("composer", name, version), scope=scope,
+                license=(" OR ".join(names) if len(names) > 1 else
+                         (names[0] if names else None)),
+                license_origin=path.name,
+                hashes=({"SHA-1": shasum.lower()} if isinstance(shasum, str)
+                        and re.fullmatch(r"[0-9a-fA-F]{40}", shasum) else {}),
+            ))
+    logger.info("Found %d dependencies in %s", len(deps), path)
+    return deps
+
+
+def scan_composer_json_orphan(path: Path) -> list[Dependency]:
+    """composer.json without composer.lock beside it: the requirements,
+    without versions, marked not resolved (with a lock, the lock is read)."""
+    if (path.parent / "composer.lock").is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        logger.warning("Failed to parse %s: %s", path, exc)
+        return []
+    if not isinstance(data, dict):
+        return []
+    deps: list[Dependency] = []
+    for section, scope in (("require", ""), ("require-dev", "excluded")):
+        reqs = data.get(section)
+        for name, constraint in (reqs.items() if isinstance(reqs, dict) else []):
+            if not isinstance(name, str) or _COMPOSER_PLATFORM.match(name.lower()):
+                continue
+            dep = Dependency(name=name.lower(), version="", ecosystem="composer",
+                             purl=f"pkg:composer/{name.lower()}", scope=scope,
+                             declared_range=str(constraint) if constraint else "")
+            dep.versions_unresolved = True
+            dep.properties["version-unresolved"] = COMPOSER_UNRESOLVED
+            deps.append(dep)
     return deps
 
 
@@ -2475,6 +2560,8 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "pom.xml": ("pom_xml", None),
     "go.mod": ("go", None),
     "go.sum": ("go_sum_orphan", None),
+    "composer.lock": ("composer_lock", None),
+    "composer.json": ("composer_json_orphan", None),
     "alire.lock": ("alire_lock", None),
     # NuGet / .NET:
     # the lockfile is the resolved truth, packages.config the classic
@@ -2506,6 +2593,8 @@ _SCANNER_FUNCS = {
     "pom_xml": scan_pom_xml,
     "go": scan_go,
     "go_sum_orphan": scan_go_sum_orphan,
+    "composer_lock": scan_composer_lock,
+    "composer_json_orphan": scan_composer_json_orphan,
     "packages_lock_json": scan_packages_lock_json,
     "packages_config": scan_packages_config,
     "msbuild_project": scan_msbuild_project,

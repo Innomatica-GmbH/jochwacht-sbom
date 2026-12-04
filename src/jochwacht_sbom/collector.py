@@ -37,6 +37,7 @@ from jochwacht_sbom.sbom.classify import (
     strip_control_chars,
 )
 from jochwacht_sbom.sbom.scanner import (
+    COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
     is_test_material_part,
     scan_directory_recursive,
@@ -590,6 +591,7 @@ def collect_components(
     go_notes: list[str] = []   # why go list gave no linked set (offline, G-NET)
     go_tool_missing = False    # a go.mod read without toolchain and vendor/ (#368)
     npm_aliases = scope_raised = 0  # #318, counted for the output
+    composer_lock_missing = False    # #372
     # Files the lockfile/manifest path read (west.yml, uv.lock, …): they
     # count as build files too — a read west.yml is a build system found,
     # even when no component of it survives the filters.
@@ -610,6 +612,8 @@ def collect_components(
                 go_notes.append(why)
             if dep.properties.get("version-unresolved") == GO_UNRESOLVED:
                 go_tool_missing = True
+            if dep.properties.get("version-unresolved") == COMPOSER_UNRESOLVED:
+                composer_lock_missing = True
         npm_aliases += len(dep.aliases)
         scope_raised += dep.scope_raised
         if not dep.declared and _not_component(dep.name, dep.ecosystem):
@@ -904,6 +908,7 @@ def collect_components(
         go_versions_unresolved=go_versions_unresolved,
         go_notes=[strip_control_chars(n) for n in go_notes],
         go_tool_missing=go_tool_missing,
+        composer_lock_missing=composer_lock_missing,
         oversized_files=file_limit.skipped_names(),
         unreadable_files=tree.unreadable_names(),
         links_outside=tree.links_outside(),
