@@ -396,7 +396,8 @@ def scan_requirements_txt(
     seen = _seen if _seen is not None else set()
     seen.add(_resolved_key(path))
     inside_of = root if root is not None else path.parent.resolve()
-    dev_parts: list[tuple[str, list[Dependency]]] = []
+    dev_parts: list[tuple[str, Path, list[Dependency]]] = []
+    own = 0                                  # requirements of this file itself
 
     for stripped, stated_hashes in requirement_lines_with_hashes(text):
         include = _REQ_INCLUDE.match(stripped)
@@ -412,7 +413,7 @@ def scan_requirements_txt(
             found = scan_requirements_txt(target, target_envs=target_envs,
                                           root=inside_of, _seen=seen)
             if is_dev_requirements_file(target.name):
-                dev_parts.append((target.name, found))
+                dev_parts.append((target.name, target, found))
             else:
                 deps.extend(found)
             continue
@@ -426,6 +427,7 @@ def scan_requirements_txt(
             # could state; a local path is the project's own
             name = url_requirement_name(url) if _VCS_OR_URL.match(url) else ""
             if name:
+                own += 1
                 deps.append(Dependency(
                     name=name, version="", ecosystem="pypi",
                     purl=_make_purl("pypi", name, ""), source_kind="manifest",
@@ -455,17 +457,44 @@ def scan_requirements_txt(
             if version:
                 # pip names no files: one checksum is the package's, several per file
                 python_dist_hashes(dep, [("", h) for h in stated_hashes])
+            own += 1
             deps.append(dep)
 
-    for name, found in dev_parts:
+    tree.note_requirements_file(path, own)
+    for name, target, found in dev_parts:
         if deps:                     # unknown is not "dev": only beside production
-            for dep in found:
-                if dep.scope != "excluded":
-                    dep.scope = "excluded"
-                    dep.scope_reason = f"requirements file '{name}'"
+            mark_dev_requirements(found, name)
+            tree.note_requirements_dev(target)
         deps.extend(found)
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
+
+
+def mark_dev_requirements(deps: list[Dependency], file_name: str) -> None:
+    """Mark what a requirements file named as development material gives."""
+    for dep in deps:
+        if dep.scope != "excluded":
+            dep.scope = "excluded"
+            dep.scope_reason = f"requirements file '{file_name}'"
+
+
+_REQ_ENTRY = re.compile(r"requirements[-_.].+\.txt", re.IGNORECASE)
+
+
+def requirement_entry_files(folder: Path) -> list[Path]:
+    """The pip requirements files of *folder* besides ``requirements.txt``
+    (#300, coordination 04.12.2026): ``requirements_all.txt``,
+    ``requirements-dev.txt`` …, and every ``*.txt`` of a folder named
+    ``requirements``."""
+    out: list[Path] = []
+    for entry in tree.entries(folder):
+        name = entry.name
+        if name == "requirements.txt" or not name.lower().endswith(".txt"):
+            continue
+        if (_REQ_ENTRY.fullmatch(name) or folder.name == "requirements") \
+                and tree.is_file(entry):
+            out.append(entry)
+    return out
 
 
 def is_dev_requirements_file(file_name: str) -> bool:
@@ -476,7 +505,10 @@ def is_dev_requirements_file(file_name: str) -> bool:
 
     stem = file_name.rsplit(".", 1)[0].lower()
     stem = re.sub(r"^requirements[-_.]?", "", stem)
-    return bool(stem) and is_dev_group(stem)
+    stem = re.sub(r"pre[-_.]?commit", "precommit", stem)   # requirements_test_pre_commit
+    parts = [p for p in re.split(r"[-_.\s]+", stem) if p]
+    return bool(parts) and (is_dev_group(stem) or all(
+        p == "precommit" or is_dev_group(p) for p in parts))
 
 
 def _resolved_key(path: Path) -> str:
@@ -2832,6 +2864,7 @@ def scan_directory(
     target_envs: list[TargetEnv] | None = None,
     read_files: list[Path] | None = None,
     root: Path | None = None,
+    ignore_patterns: list[str] | None = None,
 ) -> list[Dependency]:
     """Auto-detect and scan all supported dependency files in a directory.
 
@@ -2858,6 +2891,9 @@ def scan_directory(
     tree_root = root if root is not None else path.resolve()
     for filename, (scanner_key, _) in _SCANNERS.items():
         filepath = path / filename
+        if scanner_key == "requirements_txt" and _file_ignored(
+                filepath, tree_root, ignore_patterns):
+            continue
         if filepath.is_file() and _readable(filepath, tree_root):
             logger.info("Detected %s", filepath)
             if read_files is not None:
@@ -2881,6 +2917,32 @@ def scan_directory(
                 all_deps.extend(_read_with(
                     scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
                 ))
+    # pip requirements files besides requirements.txt (#300, coordination
+    # 04.12.2026), the role by the name: a file named as development
+    # material gives excluded components when a production one stands beside.
+    entries = [e for e in requirement_entry_files(path)
+               if not _file_ignored(e, tree_root, ignore_patterns)]
+    if entries:
+        family = [*entries, path / "requirements.txt"]
+        if path.name == "requirements":
+            family += [path.parent / "requirements.txt",
+                       *requirement_entry_files(path.parent)]
+        production = any(f.is_file() and not is_dev_requirements_file(f.name)
+                         and not _file_ignored(f, tree_root, ignore_patterns)
+                         for f in family)
+        for entry in entries:
+            if not _readable(entry, tree_root):
+                continue
+            logger.info("Detected %s", entry)
+            if read_files is not None:
+                read_files.append(entry)
+            found = _read_with("requirements_txt", "requirements*.txt",
+                               scan_requirements_txt, entry,
+                               target_envs=target_envs, root=tree_root)
+            if production and is_dev_requirements_file(entry.name):
+                mark_dev_requirements(found, entry.name)
+                tree.note_requirements_dev(entry)
+            all_deps.extend(found)
     # MSBuild project files are named after the project — matched by suffix.
     for suffix in _MSBUILD_PROJECT_SUFFIXES:
         for project_file in sorted(path.glob(f"*{suffix}")):
@@ -2998,6 +3060,20 @@ def load_ignore_patterns(root: Path) -> list[str]:
     if patterns:
         logger.info("Loaded %d ignore patterns from %s", len(patterns), ignore_file)
     return patterns
+
+
+def _file_ignored(file: Path, root: Path, patterns: list[str] | None) -> bool:
+    """Whether .jochwachtignore names *file* (its name or root-relative path)."""
+    if not patterns:
+        return False
+    try:
+        rel = file.resolve().relative_to(root).as_posix()
+    except (OSError, ValueError):
+        rel = file.name
+    if _is_ignored(rel, file.name, patterns):
+        logger.info("Skipping %s (.jochwachtignore)", rel)
+        return True
+    return False
 
 
 def _is_ignored(rel_path: str, name: str, patterns: list[str]) -> bool:
@@ -3161,6 +3237,7 @@ def scan_directory_recursive(
         found = scan_directory(
             current, fpga_recursive=False, cmake_ctx=cmake_ctx, root=tree_root,
             target_envs=target_envs, read_files=read_files,
+            ignore_patterns=ignore_patterns,
         )
         # Test/example material travels, but marked: scope "excluded"
         # keeps it out of the traffic light while hiding nothing

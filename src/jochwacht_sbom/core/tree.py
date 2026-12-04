@@ -68,6 +68,7 @@ def reset_unreadable() -> None:
     _UNREADABLE.clear()
     _LINKS_OUT.clear()
     _NOT_UNDERSTOOD.clear()
+    _REQUIREMENTS.clear()
 
 
 #: Resolved path → (path as given, why) of a file a reader could not
@@ -138,3 +139,31 @@ def readable(file: Path) -> bool:
         return True
     note_unreadable(file)
     return False
+
+
+#: Resolved path → [path, own requirements, development material] of every
+#: pip requirements file read (#300, coordination 04.12.2026: each named
+#: with its number in the output).
+_REQUIREMENTS: dict[str, list[object]] = {}
+
+
+def note_requirements_file(path: Path, count: int) -> None:
+    try:
+        key = str(path.resolve())
+    except (OSError, RuntimeError):
+        key = str(path)
+    _REQUIREMENTS.setdefault(key, [path, count, False])
+
+
+def note_requirements_dev(path: Path) -> None:
+    try:
+        key = str(path.resolve())
+    except (OSError, RuntimeError):
+        key = str(path)
+    if key in _REQUIREMENTS:
+        _REQUIREMENTS[key][2] = True
+
+
+def requirements_files() -> list[tuple[Path, int, bool]]:
+    """``(path, own requirements, development material)``, by path."""
+    return [(v[0], v[1], v[2]) for _, v in sorted(_REQUIREMENTS.items())]  # type: ignore[misc]

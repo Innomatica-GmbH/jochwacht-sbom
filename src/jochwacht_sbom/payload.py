@@ -125,6 +125,9 @@ class CheckStats(BaseModel):
     #: Files a reader could not understand (#300), relative to the scanned
     #: folder, with the reason: the bill lacks what they hold. Local only.
     not_understood_files: list[str] = Field(default_factory=list, exclude=True)
+    #: Every pip requirements file read, relative, with its own number of
+    #: requirements and its role (#300, coordination 04.12.2026). Local only.
+    requirements_read: list[str] = Field(default_factory=list, exclude=True)
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)

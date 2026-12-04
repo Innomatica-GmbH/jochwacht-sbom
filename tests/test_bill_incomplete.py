@@ -158,6 +158,7 @@ def test_a_dev_include_alone_is_not_marked(tmp_path: Path) -> None:
     ("dev.txt", True), ("requirements-test.txt", True), ("requirements_docs.txt", True),
     ("test-unit.txt", True), ("linting.txt", True), ("base.txt", False),
     ("requirements.txt", False), ("requirements_all.txt", False), ("prod.txt", False),
+    ("requirements_test_pre_commit.txt", True), ("pre-commit.txt", True), ("unit.txt", False),
     ("optionals.txt", False), ("doc-processing.txt", False),
 ])
 def test_which_requirements_file_names_say_development(name: str, dev: bool) -> None:
@@ -180,4 +181,72 @@ def test_the_readme_says_it() -> None:
     readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
                       .read_text(encoding="utf-8").split())
     assert "**An incomplete bill says so.**" in readme
-    assert "`-r FILE` in a requirements file is followed as pip does" in readme
+    assert "`-r FILE` is followed as pip does" in readme
+    assert "a line in `.jochwachtignore` leaves one out" in readme
+
+
+# --- requirements*.txt as entry, the role by the name (coordination 04.12.2026) ------
+
+def _ha(tmp_path: Path) -> Path:
+    proj = tmp_path / "core"
+    proj.mkdir()
+    for name in ("requirements.txt", "requirements_all.txt", "requirements_test.txt",
+                 "requirements_test_pre_commit.txt"):
+        shutil.copy(FIX / "home_assistant_89ccb2a" / name, proj / name)
+    return proj
+
+
+def test_home_assistant_requirements_all_is_read_and_named(tmp_path: Path) -> None:
+    """The ticket expected ~1175 instead of 84: requirements_all.txt includes
+    requirements.txt (not the other way round) and is read as an entry now."""
+    comps, out, code = _run(_ha(tmp_path))
+    flat = " ".join(out.split())
+    pins = [ln.split("#")[0].split("==")[0].split("[")[0].strip().lower() for ln in
+            (FIX / "home_assistant_89ccb2a" / "requirements_all.txt")
+            .read_text(encoding="utf-8").splitlines() if "==" in ln.split("#")[0]]
+    assert len(pins) == 1196
+    norm = {c["name"].lower().replace("_", "-").replace(".", "-"): c for c in comps}
+    shipped = {n for n, c in norm.items() if c.get("scope", "required") == "required"}
+    assert {p.replace("_", "-").replace(".", "-") for p in pins} <= shipped
+    assert len(shipped) > 1175 and code == 0
+    assert ("pip requirements files read (4): requirements.txt (61), "
+            "requirements_all.txt (1196), requirements_test.txt (48, development "
+            "material: excluded), requirements_test_pre_commit.txt (4, development "
+            "material: excluded). Leave one out with a line in .jochwachtignore.") in flat
+    pytest_cov = norm["pytest-cov"]
+    assert pytest_cov["scope"] == "excluded"
+    assert _props(pytest_cov)["jochwacht:not-shipped-reason"] == (
+        "requirements file 'requirements_test.txt'")
+
+
+def test_a_line_in_jochwachtignore_leaves_a_requirements_file_out(tmp_path: Path) -> None:
+    proj = _ha(tmp_path)
+    (proj / ".jochwachtignore").write_text("requirements_all.txt\n", encoding="utf-8")
+    comps, out, _ = _run(proj)
+    flat = " ".join(out.split())
+    assert "requirements_all.txt" not in flat
+    assert "pip requirements files read (3): requirements.txt (61)," in flat
+    assert len([c for c in comps if c.get("scope", "required") == "required"]) < 100
+
+
+def test_a_requirements_folder_beside_production(tmp_path: Path) -> None:
+    proj = tmp_path / "p"
+    (proj / "requirements").mkdir(parents=True)
+    (proj / "requirements.txt").write_text("-r requirements/base.txt\n", encoding="utf-8")
+    (proj / "requirements" / "base.txt").write_text("flask==3.0.0\n", encoding="utf-8")
+    (proj / "requirements" / "testing.txt").write_text("pytest==8.0.0\n", encoding="utf-8")
+    (proj / "requirements" / "prod.txt").write_text("gunicorn==22.0.0\n", encoding="utf-8")
+    comps, out, _ = _run(proj)
+    roles = {c["name"]: c.get("scope", "required") for c in comps}
+    assert roles == {"flask": "required", "gunicorn": "required", "pytest": "excluded"}
+    flat = " ".join(out.split())
+    assert ("requirements.txt (0), requirements/base.txt (1), requirements/prod.txt (1), "
+            "requirements/testing.txt (1, development material: excluded)") in flat
+
+
+def test_a_dev_requirements_file_alone_is_not_marked(tmp_path: Path) -> None:
+    proj = tmp_path / "p"
+    proj.mkdir()
+    (proj / "requirements-dev.txt").write_text("pytest==8.0.0\n", encoding="utf-8")
+    comps, _, _ = _run(proj)
+    assert [(c["name"], c.get("scope", "required")) for c in comps] == [("pytest", "required")]
