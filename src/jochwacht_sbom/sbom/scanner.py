@@ -2917,6 +2917,8 @@ def scan_directory(
                 all_deps.extend(_read_with(
                     scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
                 ))
+    # An unpacked Debian or Alpine image (#370): its package database.
+    all_deps.extend(_image_packages(path, read_files))
     # pip requirements files besides requirements.txt (#300, coordination
     # 04.12.2026), the role by the name: a file named as development
     # material gives excluded components when a production one stands beside.
@@ -3060,6 +3062,44 @@ def load_ignore_patterns(root: Path) -> list[str]:
     if patterns:
         logger.info("Loaded %d ignore patterns from %s", len(patterns), ignore_file)
     return patterns
+
+
+def _image_packages(path: Path, read_files: list[Path] | None) -> list[Dependency]:
+    """The installed packages of an unpacked image at *path* (#370): dpkg
+    and apk, links resolved inside the image (distro_packages.in_image)."""
+    from jochwacht_sbom.sbom import distro_packages as dp
+
+    out: list[Dependency] = []
+    for rel, kind, reader in ((dp.DPKG_STATUS, "deb", dp.read_dpkg),
+                              (dp.APK_INSTALLED, "apk", dp.read_apk)):
+        found = dp.in_image(path, rel)
+        if found is None:
+            continue
+        logger.info("Detected %s", found)
+        if read_files is not None:
+            read_files.append(found)
+        try:
+            packages, distro = reader(path)
+        except (OSError, UnicodeError, ValueError) as exc:
+            _not_understood(found, exc)
+            continue
+        if not packages:
+            _not_understood(found, "no installed package in it")
+            continue
+        if not distro:
+            _not_understood(path / "etc" / "os-release",
+                            f"the image names no release: its {len(packages)} {kind} "
+                            f"package(s) carry no distro= and cannot be checked")
+        for pkg in packages:
+            out.append(Dependency(
+                name=pkg["name"], version=pkg["version"], ecosystem=kind,
+                purl=pkg["purl"], scope="required", distro_source=pkg["source"],
+                distro_version=pkg["version"],
+                license=pkg.get("license") or None,
+                license_origin=rel if pkg.get("license") else "",
+            ))
+        logger.info("Found %d %s packages in %s", len(packages), kind, found)
+    return out
 
 
 def _file_ignored(file: Path, root: Path, patterns: list[str] | None) -> bool:

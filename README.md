@@ -299,6 +299,15 @@ is no longer offered; with `--send` they end with a message.
   in your image) resp. `legal-info/manifest.csv`. The recipe source
   tree only says what *could* be built, so the build output is what
   counts,
+- **unpacked Debian and Alpine images** (#370): run the tool in the image's
+  root (for a container: `docker export <container> | tar -x -C rootfs`).
+  It reads the installed packages of `var/lib/dpkg/status` resp.
+  `lib/apk/db/installed`, each with its release and source package, for
+  example `pkg:deb/debian/bsdutils@1:2.38.1-5+deb12u3?arch=amd64&distro=debian-12&upstream=util-linux`;
+  from apk also the licence it states. The release comes from
+  the image's `etc/os-release`, never from your machine; links in the image
+  are followed inside it, never out. An image that names no release is named
+  in the last line: its packages cannot be checked,
 - names and versions of FPGA IP cores
   (AMD/Xilinx Vivado `.hwh`/`.xci`, Microchip Libero Tcl/`.cxf`,
   Intel/Altera Quartus `*_hw.tcl`),
