@@ -147,7 +147,10 @@ manufacturer where your build or lockfile states them; and from a Yocto or
 Buildroot build directory the delivered files (their names or paths inside the image,
 with SHA-512), the image files, patches by type, the creator the build
 proves. It is written first to `.jochwacht/sent.cdx.json`, exactly as sent,
-so you can open it before saying yes. Two things never go up: the text of a
+so you can open it before saying yes. `--dry-run` prints the same bytes and
+sends nothing (only `serialNumber` and `timestamp` are new on every run);
+`--output FILE` writes them to a file, for example for the portal's upload
+form. Two things never go up: the text of a
 patch stays on your machine (the upload names each patch by its SHA-256 and
 size; it can be your own source code, and TR-03183 does not ask for it), and
 the name of the scanned folder (the product name is the one your build

@@ -24,13 +24,13 @@ def demo_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_dry_run_prints_parseable_payload_and_uploads_nothing(demo_project: Path) -> None:
+def test_dry_run_prints_the_upload_and_uploads_nothing(demo_project: Path) -> None:
     runner = CliRunner()
     result = runner.invoke(check_cli.main, [str(demo_project), "--dry-run"])
     assert result.exit_code == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload["schema_version"] == 1
-    assert payload["components"][0]["name"] == "requests"
+    doc = json.loads(result.stdout)
+    assert doc["bomFormat"] == "CycloneDX"
+    assert doc["components"][0]["name"] == "requests"
     assert "nothing was sent" in result.stderr
 
 
@@ -40,7 +40,7 @@ def test_output_writes_valid_payload_file(demo_project: Path, tmp_path: Path) ->
     result = runner.invoke(check_cli.main, [str(demo_project), "--output", str(out)])
     assert result.exit_code == 0, result.stderr
     parsed = json.loads(out.read_text(encoding="utf-8"))
-    assert parsed["schema_version"] == 1
+    assert parsed["bomFormat"] == "CycloneDX"
     assert parsed["components"][0]["name"] == "requests"
 
 
@@ -121,10 +121,9 @@ def test_upload_error_maps_to_exit_1(
     assert "endpoint down" in result.stderr
 
 
-def test_anonymize_hides_project_name(demo_project: Path) -> None:
+def test_the_upload_never_names_the_folder_anonymize_is_not_needed(demo_project: Path) -> None:
     runner = CliRunner()
     result = runner.invoke(check_cli.main, [str(demo_project), "--dry-run", "--anonymize"])
     assert result.exit_code == 0, result.stderr
-    payload = json.loads(result.stdout)
-    assert payload["project_label"].startswith("anon-")
-    assert demo_project.name not in payload["project_label"]
+    assert demo_project.name not in result.stdout
+    assert "--anonymize belonged to the free report" in " ".join(result.stderr.split())

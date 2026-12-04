@@ -28,7 +28,6 @@ from jochwacht_sbom import __version__, api, diagnosis, env, filenames
 from jochwacht_sbom.collector import collect_components
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.core.log import SafeConsole, fg
-from jochwacht_sbom.payload import build_payload
 from jochwacht_sbom.sbom_out import (
     SPEC_VERSION,
     SPEC_VERSIONS,
@@ -36,7 +35,7 @@ from jochwacht_sbom.sbom_out import (
     upload_bytes,
     write_cyclonedx,
 )
-from jochwacht_sbom.upload import DEFAULT_SUBMIT_URL, serialize_payload
+from jochwacht_sbom.upload import DEFAULT_SUBMIT_URL
 
 _PRIVACY_URL = "https://jochwacht.dev/check-privacy"
 
@@ -135,27 +134,30 @@ _stdout = SafeConsole(soft_wrap=True)
          "minimum BSI TR-03183-2 v2.1.0 accepts and what most tooling reads.",
 )
 @click.option(
-    "--lang", type=click.Choice(["de", "en"]), default=None,
-    help="Report language. Default: the language of the landing page "
-         "your code was issued on (German if undeterminable).",
+    "--lang", type=click.Choice(["de", "en"]), default=None, hidden=True,
+    help="Gone with the free report (changes nothing).",
 )
 @click.option("--email", "contact_email", default="", hidden=True,
               help="Gone with the free report (ends with a message).")
 @click.option(
     "--dry-run",
     is_flag=True,
-    help="Print the exact payload that would be uploaded, upload nothing.",
+    help="Print the SBOM exactly as --send would upload it (the same bytes as "
+    ".jochwacht/sent.cdx.json; serialNumber and timestamp are new on every run), "
+    "upload nothing.",
 )
 @click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help="Write the payload to a file instead of uploading (offline fallback).",
+    help="Write the SBOM that --send would upload to a file, upload nothing "
+    "(for the portal's upload form or your own curl).",
 )
 @click.option(
     "--anonymize",
     is_flag=True,
-    help="Replace the project name with a stable hash in the payload.",
+    hidden=True,
+    help="Gone with the free report: the upload never names the scanned folder.",
 )
 @click.option(
     "--with-tools",
@@ -402,10 +404,10 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     api_base = api_key = ""
     kind = api.check_kind(version_kind)
     commit = api.check_commit(commit)
+    product = api.check_product(product)  # the same name in --dry-run and --send
     if uploading:
         api_base = api.api_base(os.environ.get(api.URL_ENV))
         api_key = api.api_key()
-        product = api.check_product(product)
         if not product:
             console.print(
                 f"[red]Error:[/red] --send needs the product: --product or {api.PRODUCT_ENV} "
@@ -694,40 +696,35 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"(--no-declared-metadata to withhold, --dry-run to inspect).[/dim]"
         )
 
-    payload = build_payload(
-        lang=lang or "",
-        # No placeholder: the field was filled with the literal
-        # "DRY-RUN" on EVERY payload — the old comment claimed it was "for
-        # dry-run/offline only", but a real --send carried it too. On the
-        # server that beat the honest classification, so a paying prospect
-        # was filed as CHK-…-DRY-RUN.json and reported as attribution
-        # "DRY-RUN" in the support mail that a human forwards by hand.
-        # An empty field is the truth: no code was given. The server files
-        # it as "no-code".
-        voucher=voucher or code or "",
-        # With a personal --code the address stays empty — the server fills it
-        # from the registration; the placeholder is for dry-run/offline only.
-        contact_email=contact_email or ("" if code else "dry-run@localhost"),
-        tool_version=__version__,
-        project_label=path.resolve().name,
-        components=components,
-        stats=stats,
-        anonymize=anonymize,
-    )
+    if dry_run or output is not None:
+        # #317: what --dry-run shows and --output writes is what --send
+        # uploads — the same function with the same input, byte for byte.
+        # Only serialNumber and timestamp are new on every run.
+        ignored = [flag for flag, value in (("--anonymize", anonymize), ("--lang", lang),
+                                            ("--email", contact_email),
+                                            ("--voucher", voucher), ("--code", code)) if value]
+        if ignored:
+            console.print(
+                f"[dim]{', '.join(ignored)} belonged to the free report and changes nothing "
+                f"here; the upload never names the scanned folder.[/dim]", soft_wrap=True)
+        data = upload_bytes(components, stats, product=product, spec_version=spec_version,
+                            release=label)
+        if dry_run:
+            console.print(
+                "[dim]-- the SBOM that --send would upload (nothing was sent); serialNumber "
+                "and timestamp are new on every run: --[/dim]", soft_wrap=True)
+            sys.stdout.flush()
+            sys.stdout.buffer.write(data)   # the bytes themselves, never re-formatted
+            sys.stdout.buffer.flush()
+            console.print(f"[dim]Privacy notice: {_PRIVACY_URL}[/dim]")
+            return
+        if output is not None:
+            from jochwacht_sbom.safe_write import write_file
 
-    if dry_run:
-        console.print("[dim]-- payload that would be uploaded (nothing was sent): --[/dim]")
-        _stdout.print_json(payload.model_dump_json())
-        console.print(f"[dim]Privacy notice: {_PRIVACY_URL}[/dim]")
-        return
-
-    if output is not None:
-        from jochwacht_sbom.safe_write import write_file
-
-        write_file(output, serialize_payload(payload))  # never through a link (S3)
-        console.print(
-            f"[green]Payload written to {fg(output)}.[/green]"
-        )
+            write_file(output, data)  # never through a link (S3)
+            console.print(
+                f"[green]Wrote {fg(output)}: the SBOM that --send would upload "
+                f"(nothing was sent).[/green]", soft_wrap=True)
         return
 
     # --- The default: the customer's own result, written locally ----------
