@@ -10,6 +10,10 @@ X-Version-Kind, X-Commit and X-Built-At; the answer (``UploadResult``) names
 200 the light, 422 ``release_blocked`` (only with purpose=release), 503
 ``light_pending`` and 429 ``rate_limited`` asked again after Retry-After, 409
 ``upload_superseded`` when a later upload of the version replaced this one.
+Under #407 the answer says the upload is accepted and names its state:
+``ingesting``, ``ingested`` or ``ingest_failed`` (with a reason); ``--send``
+asks ``GET /v1/sbom-uploads/upl_…`` until it is read in, and ``status`` waits
+over ``ingesting`` as over ``light_pending``.
 Every refusal is a problem of RFC 9457 with a fixed ``code``.
 
 The rules of the curl line hold here too: https only, no redirect is
@@ -81,6 +85,25 @@ _COMMIT_FORM = re.compile(r"[0-9A-Fa-f]{7,64}")
 _PRODUCT_ID = re.compile(r"prd_[0-9A-Za-z]{16,26}")
 #: The light of an upload, as the service writes light_href.
 _LIGHT_HREF = re.compile(r"/v1/sbom-uploads/upl_[0-9A-Za-z]{16,26}/light")
+_UPLOAD_ID = re.compile(r"upl_[0-9A-Za-z]{16,26}")
+#: The status of an upload, as the service writes status_href (#407).
+_STATUS_HREF = re.compile(r"/v1/sbom-uploads/upl_[0-9A-Za-z]{16,26}")
+
+#: The states of an upload (#407, contract of Backend 04.12.2026, confirmed by
+#: the coordination): POST /v1/sbom-uploads answers 201 with ``upl_…``,
+#: ``state``, ``status_href`` and ``light_href``, never with the result;
+#: ``unchanged``, ``replaced``, ``added``, ``removed``,
+#: ``confirmation_pending`` and ``check_deferred`` come from GET status_href
+#: once the state is ``ingested``. An answer without a state is the contract
+#: before #407: it already holds the result.
+INGESTING = "ingesting"
+INGESTED = "ingested"
+INGEST_FAILED = "ingest_failed"
+#: The light's code while the upload is still read in (503, Retry-After 5).
+UPLOAD_INGESTING = "upload_ingesting"
+#: Exit code of ``--send`` and ``status`` when the service accepted the upload
+#: but could not read it in (#407); the SBOM in force stays monitored.
+EXIT_INGEST_FAILED = 3
 
 
 class ApiError(JochwachtError):
@@ -228,6 +251,17 @@ def _problem(raw: bytes) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return body if isinstance(body, dict) else {}
+
+
+def _retry_after(headers: Any) -> float | None:
+    """Seconds of a Retry-After header, None without a usable one."""
+    value = headers.get("Retry-After") if headers is not None else None
+    if not value:
+        return None
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        return None
 
 
 def _refusal_text(raw: bytes, key: str, sentences: Mapping[str, str]) -> tuple[str, str]:
@@ -378,6 +412,22 @@ class Client:
             raise ApiError(msg)
         return answer
 
+    def upload_state(self, path: str) -> tuple[int, dict[str, Any], float | None]:
+        """One call of the upload's status (#407): ``(HTTP status, body or
+        problem, Retry-After seconds)``."""
+        req = self._request(path)
+        try:
+            with self._opener.open(req, timeout=60) as resp:
+                status, raw, headers = resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as exc:
+            status, raw, headers = exc.code, exc.read(), exc.headers
+        except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
+            raise _unreachable(self.base, exc, self._key) from None
+        except (ValueError, http.client.HTTPException) as exc:
+            msg = f"The request to {self.base} failed ({type(exc).__name__})."
+            raise ApiError(msg) from None
+        return status, _problem(raw), _retry_after(headers)
+
     def status_once(self, path: str) -> tuple[int, str, dict[str, Any], float | None]:
         """One light call: ``(HTTP status, text line, problem, Retry-After seconds)``.
         Asked with ``Accept: text/plain``: the light (200, and 422 release_blocked)
@@ -396,14 +446,7 @@ class Client:
         kind = (headers.get("Content-Type") or "") if headers is not None else ""
         problem = _problem(raw) if "json" in kind else {}
         line = "" if problem else _clean(raw.decode("utf-8", errors="replace").strip())[:500]
-        after: float | None = None
-        value = headers.get("Retry-After") if headers is not None else None
-        if value:
-            try:
-                after = max(0.0, float(value))
-            except ValueError:
-                after = None
-        return status, _redact(line, self._key), problem, after
+        return status, _redact(line, self._key), problem, _retry_after(headers)
 
     def line_of(self, status: int, line: str, problem: dict[str, Any]) -> str:
         """The ready sentence; without one the code and a sentence for it."""
@@ -423,6 +466,7 @@ _STATUS_SENTENCES = {
                           "light of the version (--product prd_… --release …)."),
     "sbom_correction_pending": ("This upload waits for a person to confirm it in the "
                                 "portal."),
+    "upload_ingesting": "The upload is still read in; ask again later (--wait).",
     "light_pending": ("The version is still compared with the sources; ask again later "
                       "(--wait)."),
     "api_key_invalid": f"The API key is unknown or revoked; check {KEY_ENV}.",
@@ -432,19 +476,37 @@ _STATUS_SENTENCES = {
 }
 
 
+def _own_path(href: str, base: str, pattern: re.Pattern[str]) -> str | None:
+    """The path of *href* when it is one of this API: a bare path, or (#407:
+    the contract writes ``https://…/v1/sbom-uploads/…``) an address on the
+    very host the key goes to. Never another host, never a query."""
+    parts = urllib.parse.urlsplit(href)
+    if parts.query or parts.fragment or not pattern.fullmatch(parts.path):
+        return None
+    if parts.scheme or parts.netloc:
+        own = urllib.parse.urlsplit(base) if base else None
+        if (own is None or parts.scheme != "https" or parts.netloc != own.netloc
+                or parts.username or parts.password):
+            return None
+        if not parts.path.startswith(own.path.rstrip("/") + "/") and own.path not in ("", "/"):
+            return None
+    return parts.path
+
+
 def status_path(href: str | None, *, product: str = "", label: str = "",
-                purpose: str = "build") -> str:
-    """The path to ask: the saved ``light_href`` (a path of this API, never
-    another host), else the light of the version by product id and label."""
+                purpose: str = "build", base: str = "") -> str:
+    """The path to ask: the saved ``light_href`` (a path of this API, or an
+    address on its own host, never another host), else the light of the
+    version by product id and label."""
     if purpose not in PURPOSES:
         msg = f"--purpose must be build or release (got {_clean(purpose)[:20]!r})."
         raise ApiError(msg)
     if href:
-        parts = urllib.parse.urlsplit(href)
-        if parts.scheme or parts.netloc or parts.query or not _LIGHT_HREF.fullmatch(parts.path):
+        own = _own_path(href, base, _LIGHT_HREF)
+        if own is None:
             msg = f"The light address {_clean(href)[:120]!r} is no light of a Jochwacht upload."
             raise ApiError(msg)
-        path = parts.path
+        path = own
     else:
         prd = product.strip()
         if not _PRODUCT_ID.fullmatch(prd):
@@ -493,9 +555,13 @@ def wait_for_status(
         code = problem.get("code")
         if status == 422 and (code == "release_blocked" or (not problem and line)):
             return StatusResult(1, text)
+        if code == INGEST_FAILED:          # 409, failure_reason in the problem
+            return StatusResult(EXIT_INGEST_FAILED, ingest_failed_line(problem))
         if status in _RETRY_DEFAULT:
             delay = after if after is not None else _RETRY_DEFAULT[status]
             if clock() + delay > deadline:
+                if code == UPLOAD_INGESTING:
+                    return StatusResult(2, not_yet_ingested(wait))
                 return StatusResult(2, text)
             now = clock()
             if progress is not None and (said is None or now - said >= PROGRESS_EVERY):
@@ -508,6 +574,114 @@ def wait_for_status(
             sleep(delay)
             continue
         return StatusResult(2, text)
+
+
+_NOT_YET_INGESTED = ("Not yet ingested: Jochwacht accepted the SBOM but has not read it in "
+                     "after {wait} s; the SBOM in force stays monitored. Ask again: "
+                     "jochwacht-sbom status --wait 600")
+
+
+def not_yet_ingested(wait: float) -> str:
+    return _NOT_YET_INGESTED.format(wait=int(wait))
+
+
+def confirmation_line(body: Mapping[str, Any]) -> str:
+    """confirmation_pending (#407; up to 0.22 the 409 of the send): a tag in
+    the field gets another content and waits for a person in the portal."""
+    line = _UPLOAD_SENTENCES["sbom_correction_pending"]
+    where = body.get("portal_url")
+    if isinstance(where, str) and where.startswith("https://"):
+        line += f" {_clean(where)[:300]}"
+    return line
+
+
+def ingest_failed_line(body: Mapping[str, Any]) -> str:
+    """The line of an upload the service accepted but could not read in: the
+    code of ``failure_reason`` as the service names it and the sentence of
+    its ``detail``. Never a branch per code (contract #407: the list is the
+    service's)."""
+    reason = _clean(str(body.get("failure_reason") or ""))[:64] or "no reason given"
+    detail = _clean(body.get("detail") or "")[:300]
+    line = (f"Ingest failed ({reason}): Jochwacht accepted the SBOM but could not read it "
+            f"in; the SBOM in force stays monitored.")
+    return f"{line} {detail}" if detail else line
+
+
+def upload_status_path(upload_id: object, *, href: object = None, base: str = "") -> str:
+    """The status of one upload (#407): ``status_href`` when it is an address
+    of this API, else ``/v1/sbom-uploads/upl_…`` from the id."""
+    if isinstance(href, str) and href:
+        own = _own_path(href, base, _STATUS_HREF)
+        if own is None:
+            msg = f"The status address {_clean(href)[:120]!r} is no status of a Jochwacht upload."
+            raise ApiError(msg)
+        return own
+    text = str(upload_id or "")
+    if not _UPLOAD_ID.fullmatch(text):
+        msg = f"The upload id {_clean(text)[:40]!r} is no id of a Jochwacht upload."
+        raise ApiError(msg)
+    return f"{UPLOAD_PATH}/{text}"
+
+
+def status_of_light(light: str) -> str:
+    """The status path of the upload a light path belongs to (``…/light``)."""
+    return light.split("?", 1)[0].removesuffix("/light")
+
+
+def wait_for_ingest(
+    client: Client,
+    answer: dict[str, Any],
+    *,
+    wait: float,
+    sleep: Callable[[float], None] | None = None,
+    clock: Callable[[], float] | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """The upload answer with the result of its status (#407).
+
+    An answer without ``state`` is the contract before #407 and returned as
+    it is. Otherwise the status (``status_href``) is asked at once — the
+    result is never in the first answer, even when it says ``ingested`` —
+    and, while it says ``ingesting``, again after Retry-After (else 5 s)
+    until it is read in, failed, or *wait* seconds are over; then the answer
+    still says ``ingesting``. The status's fields (added, removed, unchanged,
+    replaced, confirmation_pending, failure_reason) are laid over the first
+    answer."""
+    if "state" not in answer:
+        return answer
+    path = upload_status_path(answer.get("sbom_upload_public_id"),
+                              href=answer.get("status_href"), base=client.base)
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    start = clock()
+    deadline = start + max(0.0, wait)
+    delay = 0.0
+    said: float | None = None
+    while True:
+        if delay:
+            if clock() + delay > deadline:
+                return answer
+            now = clock()
+            if progress is not None and (said is None or now - said >= PROGRESS_EVERY):
+                said = now
+                progress(f"waiting: {INGESTING}, {int((now - start) // 60)} of "
+                         f"{max(1, round(wait / 60))} min")
+            sleep(delay)
+        status, body, after = client.upload_state(path)
+        if status == 200:
+            if body.get("state") not in (INGESTING, INGESTED, INGEST_FAILED):
+                msg = (f"Jochwacht answered something that is no upload status from "
+                       f"{client.base}.")
+                raise ApiError(msg)
+            answer = {**answer, **body}
+            if answer.get("state") != INGESTING:
+                return answer
+            delay = after if after is not None else 5.0
+            continue
+        if status in _RETRY_DEFAULT:
+            delay = after if after is not None else _RETRY_DEFAULT[status]
+            continue
+        raise ApiError(client.line_of(status, "", body))
 
 
 def save_last_upload(project_dir: Path, base: str, answer: dict[str, Any],
