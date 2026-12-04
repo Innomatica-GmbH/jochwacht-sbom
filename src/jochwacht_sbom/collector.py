@@ -566,6 +566,7 @@ def collect_components(
     go_versions_unresolved = False
     go_notes: list[str] = []   # why go list gave no linked set (offline, G-NET)
     go_tool_missing = False    # a go.mod read without toolchain and vendor/ (#368)
+    npm_aliases = scope_raised = 0  # #318, counted for the output
     # Files the lockfile/manifest path read (west.yml, uv.lock, …): they
     # count as build files too — a read west.yml is a build system found,
     # even when no component of it survives the filters.
@@ -586,6 +587,8 @@ def collect_components(
                 go_notes.append(why)
             if dep.properties.get("version-unresolved") == GO_UNRESOLVED:
                 go_tool_missing = True
+        npm_aliases += len(dep.aliases)
+        scope_raised += dep.scope_raised
         if not dep.declared and _not_component(dep.name, dep.ecosystem):
             continue  # ${ARGN} or the project depending on itself
         # A find_package behind an off-by-default option is an ALTERNATIVE —
@@ -875,6 +878,8 @@ def collect_components(
         oversized_files=file_limit.skipped_names(),
         unreadable_files=tree.unreadable_names(),
         links_outside=tree.links_outside(),
+        npm_aliases=npm_aliases,
+        scope_raised=scope_raised,
         # One build that names its product: that is the product (as the suite
         # writes it); of several builds, none is "the" product.
         build_product=(

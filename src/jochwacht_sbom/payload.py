@@ -121,6 +121,11 @@ class CheckStats(BaseModel):
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)
+    #: npm (#318): packages listed under their real name instead of the
+    #: alias folder, and packages kept as shipped although a copy elsewhere
+    #: is dev/test material. Local only.
+    npm_aliases: int = Field(default=0, exclude=True)
+    scope_raised: int = Field(default=0, exclude=True)
     #: In-tree Buildroot source folders (relative, "." = the scanned folder)
     #: the generic scanners did not read: Buildroot's own tooling is not the
     #: product, its build says what is. Local only: shown, never sent.

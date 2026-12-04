@@ -534,6 +534,14 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         click.get_current_context().call_on_close(
             lambda: console.print(f"[yellow]Go:[/yellow] {GO_TOOL_MISSING}", soft_wrap=True))
 
+    if stats.npm_aliases:
+        console.print(f"[dim]{stats.npm_aliases} npm lockfile entr(y/ies) under another "
+                      "name (alias or override) listed under the real package name; "
+                      "the alias is the property jochwacht:npm-alias.[/dim]", soft_wrap=True)
+    if stats.scope_raised:
+        console.print(f"[dim]{stats.scope_raised} component(s) ship in one place and are "
+                      "dev or test material in another: listed as shipped.[/dim]",
+                      soft_wrap=True)
     if stats.links_outside:
         # #327: the tool reads only the folder it is given
         console.print(
