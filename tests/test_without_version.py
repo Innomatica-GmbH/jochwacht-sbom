@@ -54,6 +54,25 @@ def test_an_unresolved_maven_property_is_no_version(tmp_path: Path) -> None:
     assert "Without a version: 6 of 6 component(s); 4 with a property the pom.xml does " \
            "not set" in out
     assert "a parent POM is not read" in out
+    # coordination 05.12.2026: dcm4che-core's slf4j-api and junit carry no
+    # <version>; dcm4che-parent's dependencyManagement sets it
+    assert ("; 2 without a version in the pom.xml (org.slf4j/slf4j-api): the version comes "
+            "from a parent POM's dependencyManagement or an imported BOM, which this "
+            "collector does not resolve.") in out
+
+
+def test_a_managed_version_is_named_only_for_a_pom_without_one(tmp_path: Path) -> None:
+    root = tmp_path / "m"
+    root.mkdir()
+    (root / "pom.xml").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><groupId>x</groupId>'
+        '<artifactId>app</artifactId><version>1</version><dependencies>'
+        '<dependency><groupId>junit</groupId><artifactId>junit</artifactId>'
+        '<version>4.13.2</version></dependency></dependencies></project>',
+        encoding="utf-8")
+    _, out, code = _run(root)
+    assert code == 0, out
+    assert "Without a version" not in out and "dependencyManagement" not in out
 
 
 def test_a_package_json_range_without_lockfile_says_only_a_lockfile_is_exact(

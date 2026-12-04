@@ -70,6 +70,7 @@ def reset_unreadable() -> None:
     _NOT_UNDERSTOOD.clear()
     _REQUIREMENTS.clear()
     _REQ_INCOMPLETE.clear()
+    _VERSION_MANAGED.clear()
 
 
 #: Resolved path → (path as given, why) of a file a reader could not
@@ -183,3 +184,18 @@ def note_requirement_incomplete(path: Path, line: str) -> None:
 def requirements_incomplete() -> list[tuple[Path, str]]:
     """``(file, line)`` of every requirement pip refuses, in reading order."""
     return list(_REQ_INCOMPLETE)
+
+
+#: Maven components a pom.xml lists without ``<version>`` (coordination
+#: 05.12.2026): the version comes from a dependencyManagement — a parent
+#: POM's or an imported BOM's — which the collector does not resolve.
+_VERSION_MANAGED: set[str] = set()
+
+
+def note_version_managed(name: str) -> None:
+    _VERSION_MANAGED.add(name)
+
+
+def version_managed() -> list[str]:
+    """Names of the Maven components a pom.xml lists without a version."""
+    return sorted(_VERSION_MANAGED)

@@ -809,7 +809,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             f"Not in the bill: {no_licence} of {len(real)} component(s) "
             f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
-    _say_without_version(real, stats.requirements_incomplete)
+    _say_without_version(real, stats.requirements_incomplete, stats.version_managed)
     from jochwacht_sbom.collector import GO_SUM_NOTE, YARN_BERRY_NOTE
 
     if GO_SUM_NOTE in stats.checksums_not_read:
@@ -978,7 +978,8 @@ def _write_stdout(data: bytes) -> None:
         sys.exit(1)
 
 
-def _say_without_version(real: list[CheckComponent], incomplete: list[str]) -> None:
+def _say_without_version(real: list[CheckComponent], incomplete: list[str],
+                         managed: list[str] | None = None) -> None:
     """#301: how many components carry no version, and why where the bill
     knows it — a range (package.json without lockfile), a Maven property the
     pom.xml does not set, a requirement line pip refuses. Never a guess."""
@@ -1006,6 +1007,16 @@ def _say_without_version(real: list[CheckComponent], incomplete: list[str]) -> N
         first = props[0]
         why.append(f"{len(props)} with a property the pom.xml does not set ({fg(first.name)} "
                    f"{fg(first.declared_range)}; a parent POM is not read)")
+    # coordination 05.12.2026 (dcm4che: 15 of 22): a pom.xml dependency
+    # without <version> takes it from a parent POM's dependencyManagement or
+    # an imported BOM's
+    in_pom = set(managed or ())
+    bare = [c for c in without if c.ecosystem == "maven" and not c.declared_range
+            and c.name in in_pom]
+    if bare:
+        why.append(f"{len(bare)} without a version in the pom.xml ({fg(bare[0].name)}): "
+                   f"the version comes from a parent POM's dependencyManagement or an "
+                   f"imported BOM, which this collector does not resolve")
     console.print(f"Without a version: {len(without)} of {len(real)} component(s)"
                   + (f"; {'; '.join(why)}." if why else "."), soft_wrap=True)
     if incomplete:
