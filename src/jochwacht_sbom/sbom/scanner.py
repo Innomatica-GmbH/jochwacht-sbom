@@ -227,8 +227,9 @@ def _make_purl(ecosystem: str, name: str, version: str) -> str:
         # Scoped packages: @scope/name → %40scope/name
         purl_name = quote(name, safe="/")
     elif ecosystem == "golang":
-        # Go module paths: URL-encode slashes
-        purl_name = quote(name, safe="")
+        # A module path is namespace and name: the slashes stay, as the purl
+        # specification writes it (pkg:golang/github.com/miekg/dns@1.1.58, #368).
+        purl_name = quote(name, safe="/")
     elif ecosystem in ("maven", "gradle"):
         # Maven: group/artifact (name should already contain the slash)
         purl_name = name
@@ -1403,8 +1404,212 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     return deps
 
 
-def scan_go_sum(path: Path) -> list[Dependency]:
-    """Parse a Go go.sum file."""
+#: What the bill says of a Go version that is not the built one.
+GO_UNRESOLVED = "go.mod requirement; the built set needs the Go toolchain"
+#: The closing note of a Go run without toolchain and without vendor/ (#368).
+GO_TOOL_MISSING = ("Go toolchain missing: the Go part of the bill is imprecise "
+                   "(go.mod requirements, not the built modules). "
+                   "Create the bill with Go installed.")
+
+
+def _go_text(file: Path, directory: Path) -> str | None:
+    """*file* as text when it is a regular file inside *directory* (links
+    resolved) and not over the reading limit; ``None`` otherwise."""
+    try:
+        # resolved: the run may name the folder relatively ("jochwacht-sbom coredns")
+        if not _inside_root(file, directory.resolve()) or not file.is_file():
+            return None
+        if file.stat().st_size > MAX_LOCKFILE or too_large(file):
+            note_skipped(file)
+            return None
+        return file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _go_version(raw: str) -> str:
+    return raw[1:] if raw.startswith("v") else raw
+
+
+def _go_dep(name: str, version: str) -> Dependency:
+    return Dependency(name=name, version=version, ecosystem="golang",
+                      purl=_make_purl("golang", name, version))
+
+
+def parse_go_mod(text: str) -> dict[str, object]:
+    """The parts of a go.mod the collector needs: ``go`` and ``toolchain``
+    lines, ``require`` (path → version) and ``replace`` (path or
+    (path, version) → (new path, new version; "" for a directory))."""
+    go_line, toolchain = "", ""
+    require: dict[str, str] = {}
+    replace: dict[tuple[str, str], tuple[str, str]] = {}
+    block = ""
+    for raw in text.splitlines():
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if block:
+            if line == ")":
+                block = ""
+                continue
+            words = line.split()
+        else:
+            words = line.split()
+            if len(words) >= 2 and words[1] == "(" and words[0] in ("require", "replace"):
+                block = words[0]
+                continue
+            head, words = words[0], words[1:]
+            if head == "go" and words:
+                go_line = words[0]
+            elif head == "toolchain" and words:
+                toolchain = words[0]
+            elif head in ("require", "replace"):
+                _go_mod_entry(head, words, require, replace)
+            continue
+        _go_mod_entry(block, words, require, replace)
+    return {"go": go_line, "toolchain": toolchain, "require": require, "replace": replace}
+
+
+def _go_mod_entry(kind: str, words: list[str], require: dict[str, str],
+                  replace: dict[tuple[str, str], tuple[str, str]]) -> None:
+    if kind == "require" and len(words) >= 2:
+        require[words[0]] = words[1]
+    elif kind == "replace" and "=>" in words:
+        i = words.index("=>")
+        old, new = words[:i], words[i + 1:]
+        if not old or not new:
+            return
+        key = (old[0], old[1] if len(old) > 1 else "")
+        replace[key] = (new[0], new[1] if len(new) > 1 else "")
+
+
+def _replaced(name: str, version: str,
+              replace: dict[tuple[str, str], tuple[str, str]]) -> tuple[str, str]:
+    """The module that is built for *name* at *version*: a module replacement
+    names the replacement; a directory replacement keeps the original."""
+    new = replace.get((name, version)) or replace.get((name, ""))
+    if new and new[1]:
+        return new
+    return name, version
+
+
+def scan_go_mod_requirements(directory: Path) -> list[Dependency]:
+    """Without toolchain and vendor/: the ``require`` lines of go.mod, one
+    version per module (from Go 1.17 on go.mod lists every module of the
+    build at its selected version), each marked as not resolved."""
+    text = _go_text(directory / "go.mod", directory)
+    if text is None:
+        return []
+    mod = parse_go_mod(text)
+    replace = mod["replace"]
+    assert isinstance(replace, dict)
+    require = mod["require"]
+    assert isinstance(require, dict)
+    deps: list[Dependency] = []
+    for name, version in require.items():
+        built, built_version = _replaced(name, version, replace)
+        dep = _go_dep(built, _go_version(built_version))
+        dep.versions_unresolved = True
+        dep.properties["version-unresolved"] = GO_UNRESOLVED
+        deps.append(dep)
+    return deps
+
+
+def scan_vendor_modules(directory: Path) -> list[Dependency] | None:
+    """``vendor/modules.txt``: the modules Go vendored packages from — the
+    build's own list, read without toolchain. A module line without a package
+    line below it is required but not built and is left out. ``None`` = no
+    readable vendor/modules.txt."""
+    text = _go_text(directory / "vendor" / "modules.txt", directory)
+    if text is None:
+        return None
+    deps: list[Dependency] = []
+    seen: set[tuple[str, str]] = set()
+    current: tuple[str, str] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("## ") or not line:
+            continue
+        if line.startswith("# "):
+            words = line[2:].split()
+            current = None
+            if "=>" in words:
+                i = words.index("=>")
+                old, new = words[:i], words[i + 1:]
+                if len(new) >= 2:                      # module replacement
+                    current = (new[0], _go_version(new[1]))
+                elif len(old) >= 2:                    # directory replacement
+                    current = (old[0], _go_version(old[1]))
+            elif len(words) >= 2:
+                current = (words[0], _go_version(words[1]))
+            continue
+        # a package line: the module above it is built
+        if current is not None and current not in seen:
+            seen.add(current)
+            deps.append(_go_dep(*current))
+    return deps
+
+
+def scan_go_sum_orphan(path: Path) -> list[Dependency]:
+    """A go.sum without go.mod beside it (with go.mod the go.mod reader runs).
+    Only lines with a module hash (never the ``/go.mod``-only lines), one
+    version per module — the highest — as optional and not resolved."""
+    if (path.parent / "go.mod").is_file():
+        return []
+    best: dict[str, str] = {}
+    for dep in scan_go_sum(path, with_go_mod_lines=False):
+        if dep.name not in best or _go_semver_key(dep.version) > _go_semver_key(best[dep.name]):
+            best[dep.name] = dep.version
+    deps: list[Dependency] = []
+    for name, version in best.items():
+        dep = _go_dep(name, version)
+        dep.scope = "optional"
+        dep.versions_unresolved = True
+        dep.properties["version-unresolved"] = "go.sum without go.mod"
+        deps.append(dep)
+    return deps
+
+
+def _go_semver_key(version: str) -> tuple[tuple[int, ...], int, str]:
+    core, _, pre = version.split("+", 1)[0].partition("-")
+    nums = tuple(int(x) if x.isdigit() else 0 for x in core.split("."))
+    return nums, 0 if pre else 1, pre
+
+
+def go_stdlib(directory: Path, *, toolchain_used: bool) -> Dependency | None:
+    """The Go standard library as a component (``pkg:golang/stdlib@1.22.4``,
+    as OSV names it, #369). Its version: the toolchain that resolved the
+    build; else the ``toolchain`` line of go.mod; else a three-part ``go``
+    line. A bare ``go 1.22`` gives no version: the component stays, with
+    the floor and the note that the version is not resolved."""
+    text = _go_text(directory / "go.mod", directory)
+    if text is None:
+        return None
+    mod = parse_go_mod(text)
+    go_line, toolchain = str(mod["go"]), str(mod["toolchain"])
+    version, source = "", ""
+    if toolchain_used:
+        ok, out = _run_go(["env", "GOVERSION"], directory)
+        found = out.strip()
+        if ok and re.fullmatch(r"go\d+\.\d+(\.\d+)?", found):
+            version, source = found[2:], f"the Go toolchain of the scan ({found})"
+    if not version and re.fullmatch(r"go\d+\.\d+\.\d+", toolchain):
+        version, source = toolchain[2:], f"go.mod: toolchain {toolchain}"
+    if not version and re.fullmatch(r"\d+\.\d+\.\d+", go_line):
+        version, source = go_line, f"go.mod: go {go_line}"
+    dep = _go_dep("stdlib", version)
+    if version:
+        dep.properties["go-version-source"] = source
+    else:
+        dep.versions_unresolved = True
+        dep.declared_range = f">={go_line}" if go_line else ""
+        dep.properties["version-unresolved"] = (
+            f"go.mod names only go {go_line}" if go_line else "go.mod names no Go version")
+    return dep
+
+
+def scan_go_sum(path: Path, *, with_go_mod_lines: bool = True) -> list[Dependency]:
+    """Parse a Go go.sum file (every version it names)."""
     deps: list[Dependency] = []
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
@@ -1419,6 +1624,8 @@ def scan_go_sum(path: Path) -> list[Dependency]:
             continue
         module = parts[0]
         version = parts[1]
+        if not with_go_mod_lines and version.endswith("/go.mod"):
+            continue
         # Remove /go.mod suffix from version
         version = version.split("/go.mod")[0]
         # Remove v prefix
@@ -1617,22 +1824,43 @@ def resolve_go_linked(directory: Path) -> list[Dependency] | None:
 
 
 def scan_go(path: Path) -> list[Dependency]:
-    """Go dependencies — the LINKED set (``go list -deps``), go.sum only as a
-    fallback. On the fallback every component is marked ``versions_unresolved``
-    so the uploaded payload carries the note and the server records it (CRA).
+    """Go dependencies of the module whose go.mod is *path* (#368):
+
+    1. the LINKED set (``go list -deps``) with a usable toolchain;
+    2. else ``vendor/modules.txt``, the build's own list;
+    3. else the ``require`` lines of go.mod, marked as not resolved (the run
+       closes with :data:`GO_TOOL_MISSING`). go.sum is not read: it names
+       every version ever considered, ``/go.mod``-only lines included.
+
+    The standard library comes along as ``stdlib`` (#369).
     """
+    directory = path.parent
+    if path.name == "go.sum":            # called on the go.sum of a module
+        path = directory / "go.mod"
+    if not path.is_file():
+        return scan_go_sum_orphan(directory / "go.sum")
     _go_failure[:] = []
-    resolved = resolve_go_linked(path.parent)
+    resolved = resolve_go_linked(directory)
     if resolved is not None:
-        logger.info("go list -deps: %d linked modules in %s", len(resolved), path.parent)
-        return resolved
-    why = _go_failure[0] if _go_failure else ""
-    deps = scan_go_sum(path)
-    for dep in deps:
-        dep.versions_unresolved = True
-        dep.versions_unresolved_why = why
-    logger.info("go.sum fallback: %d modules in %s (versions unresolved)",
-                len(deps), path)
+        logger.info("go list -deps: %d linked modules in %s", len(resolved), directory)
+        deps = resolved
+    else:
+        why = _go_failure[0] if _go_failure else ""
+        vendored = scan_vendor_modules(directory)
+        if vendored is not None:
+            logger.info("vendor/modules.txt: %d modules in %s", len(vendored), directory)
+            deps = vendored
+        else:
+            deps = scan_go_mod_requirements(directory)
+            for dep in deps:
+                dep.versions_unresolved_why = why
+            logger.info("go.mod fallback: %d modules in %s (versions unresolved)",
+                        len(deps), directory)
+    stdlib = go_stdlib(directory, toolchain_used=resolved is not None)
+    if stdlib is not None:
+        if resolved is None and stdlib.versions_unresolved:
+            stdlib.versions_unresolved_why = _go_failure[0] if _go_failure else ""
+        deps.append(stdlib)
     return deps
 
 
@@ -2172,7 +2400,8 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "pnpm-lock.yaml": ("pnpm_lock_yaml", None),
     "gradle.lockfile": ("gradle_lockfile", None),
     "pom.xml": ("pom_xml", None),
-    "go.sum": ("go", None),
+    "go.mod": ("go", None),
+    "go.sum": ("go_sum_orphan", None),
     "alire.lock": ("alire_lock", None),
     # NuGet / .NET:
     # the lockfile is the resolved truth, packages.config the classic
@@ -2203,6 +2432,7 @@ _SCANNER_FUNCS = {
     "gradle_lockfile": scan_gradle_lockfile,
     "pom_xml": scan_pom_xml,
     "go": scan_go,
+    "go_sum_orphan": scan_go_sum_orphan,
     "packages_lock_json": scan_packages_lock_json,
     "packages_config": scan_packages_config,
     "msbuild_project": scan_msbuild_project,
