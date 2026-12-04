@@ -346,22 +346,31 @@ def upload_doc(
     product the build states, else *product* (--product), else
     :data:`UPLOAD_PRODUCT_FALLBACK` — never the scanned folder. Its version
     is the release label; a differing version the build states stands
-    beside it as a property.
+    beside it as a property. Every other field of the local root (the
+    licence of the project's package.json) goes up unchanged.
     """
     doc: dict[str, Any] = build_cyclonedx(
         components, stats, project_name=UPLOAD_PRODUCT_FALLBACK,
         spec_version=spec_version, release=release)
     built_name, built_version = stats.build_product or ("", "")
+    # Every field of the local root goes up (README "every field it holds");
+    # only name and version are the upload's own (coordination, 04.12.2026).
+    local_root: dict[str, Any] = dict(doc["metadata"]["component"])
+    label = properties.name("release-label")
+    kept_props = [p for p in local_root.pop("properties", []) if p.get("name") != label]
+    local_root.pop("version", None)
     product_entry: dict[str, Any] = {
-        "type": "application",
+        **local_root,
         "name": built_name or product or UPLOAD_PRODUCT_FALLBACK,
     }
     version = release or built_version
     if version:
         product_entry["version"] = version
     if built_version and built_version != version:
-        product_entry["properties"] = [
-            {"name": properties.name("build-product-version"), "value": built_version}]
+        kept_props.append(
+            {"name": properties.name("build-product-version"), "value": built_version})
+    if kept_props:
+        product_entry["properties"] = kept_props
     doc["metadata"]["component"] = product_entry
     for entry in doc["components"]:
         _patches_named_not_shown(entry)

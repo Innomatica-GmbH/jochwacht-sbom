@@ -96,6 +96,28 @@ def test_the_upload_carries_licence_and_checksum(tmp_path: Path) -> None:
     assert express["licenses"] and express["hashes"]
 
 
+def test_the_upload_carries_every_field_of_the_root(tmp_path: Path) -> None:
+    """neukunde (uptime-kuma, c182f3b): sent.cdx.json lost the root's MIT,
+    the local bill had it. README: --send uploads "the full bill, with every
+    field it holds"; only name and version are the upload's own."""
+    proj = _project(tmp_path)
+    local, _ = _bill(proj, "--release", "v3-rc")
+    res = CliRunner().invoke(main, [str(proj), "--dry-run", "--release", "v3-rc",
+                                    "--product", "kuma"])
+    assert res.exit_code == 0, res.output
+    sent = json.loads(res.stdout_bytes)["metadata"]["component"]
+    root = local["metadata"]["component"]
+    assert (sent["name"], sent["version"]) == ("kuma", "v3-rc")
+    assert sent["licenses"] == root["licenses"] == [{"license": {"id": "MIT"}}]
+    own = {"name", "version", "properties"}                  # the label is the version
+    assert {k: v for k, v in sent.items() if k not in own} == {
+        k: v for k, v in root.items() if k not in own}
+    assert "properties" not in sent
+    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+                      .read_text(encoding="utf-8").split())
+    assert "`--send` uploads the full bill, with every field it holds" in readme
+
+
 def test_the_bill_is_valid_cyclonedx(tmp_path: Path) -> None:
     pytest.importorskip("cyclonedx.validation.json")
     from cyclonedx.schema import SchemaVersion
