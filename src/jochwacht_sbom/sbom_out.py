@@ -177,6 +177,9 @@ def _component(comp: CheckComponent) -> dict[str, object]:
     if comp.declared_range:
         # Same property as the suite: what stood where a version belongs.
         props.append({"name": properties.name("declared-range"), "value": comp.declared_range})
+    for key, value in sorted(comp.properties.items()):
+        if key and value:
+            props.append({"name": properties.name(key), "value": value})
     # Environment markers: local only. These fields are excluded from the
     # payload on purpose (see payload.CheckComponent) — they belong in the
     # customer's own bill, where they explain why a resolution of their own

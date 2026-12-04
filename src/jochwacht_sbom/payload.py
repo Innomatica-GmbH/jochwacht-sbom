@@ -50,6 +50,9 @@ class CheckComponent(BaseModel):
     #: What the source declared instead of a version (``branch:main`` for a
     #: west project on a branch, a range for a NuGet floor). Local bill only.
     declared_range: str = Field(default="", exclude=True)
+    #: Further facts of the reader (``vcpkg-port-version`` …), written as
+    #: ``jochwacht:<key>`` properties of the component. Local bill and upload.
+    properties: dict[str, str] = Field(default_factory=dict, exclude=True)
     #: CycloneDX scope — "excluded" marks test/example material and dev
     #: tooling: listed, but never gating.
     scope: str = ""
