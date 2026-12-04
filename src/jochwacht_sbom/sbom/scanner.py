@@ -203,6 +203,11 @@ class Dependency(BaseModel):
     #: npm folder names this package was installed under (aliases,
     #: overrides), one per lockfile entry, merged copies included (#318).
     aliases: list[str] = Field(default_factory=list, exclude=True)
+    #: The file a licence or checksum was read from (#319): the property
+    #: jochwacht:evidence:license names it.
+    license_origin: str = Field(default="", exclude=True)
+    #: Checksums the lockfile states, CycloneDX algorithm → hex (#319).
+    hashes: dict[str, str] = Field(default_factory=dict, exclude=True)
 
 
 def _make_purl(ecosystem: str, name: str, version: str) -> str:
@@ -1121,6 +1126,42 @@ def scan_cargo_lock(path: Path) -> list[Dependency]:
     return deps
 
 
+#: npm/SRI algorithm → CycloneDX hash algorithm.
+_SRI_ALG = {"sha1": "SHA-1", "sha256": "SHA-256", "sha384": "SHA-384", "sha512": "SHA-512"}
+
+
+def sri_hashes(integrity: object) -> dict[str, str]:
+    """An npm ``integrity`` (Subresource Integrity, ``sha512-<base64>``, one
+    or more separated by blanks) as CycloneDX hashes, algorithm → hex."""
+    out: dict[str, str] = {}
+    if not isinstance(integrity, str):
+        return out
+    for part in integrity.split():
+        alg, _, b64 = part.partition("-")
+        cdx = _SRI_ALG.get(alg.lower())
+        if not cdx or not b64:
+            continue
+        try:
+            out[cdx] = base64.b64decode(b64, validate=True).hex()
+        except (binascii.Error, ValueError):
+            continue
+    return out
+
+
+def npm_license(value: object) -> str:
+    """The ``license`` of a lockfile entry: an SPDX expression as written;
+    the old forms ``{"type": "MIT"}`` and a list of them joined with OR."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict) and isinstance(value.get("type"), str):
+        return value["type"].strip()
+    if isinstance(value, list):
+        names = [npm_license(v) for v in value]
+        names = [n for n in names if n]
+        return " OR ".join(names) if len(names) > 1 else (names[0] if names else "")
+    return ""
+
+
 def scan_package_lock_json(path: Path) -> list[Dependency]:
     """Parse an npm package-lock.json (v1/v2/v3) file."""
     deps: list[Dependency] = []
@@ -1188,6 +1229,10 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
                     nested=nested,
                     properties={"npm-alias": alias} if alias else {},
                     aliases=[alias] if alias else [],
+                    # #319: what the lockfile states, nothing looked up
+                    license=npm_license(info.get("license")) or None,
+                    license_origin=path.name,
+                    hashes=sri_hashes(info.get("integrity")),
                 ))
     else:
         # v1 fallback: "dependencies" dict
@@ -1208,6 +1253,8 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
                     purl=_make_purl("npm", name, version),
                     properties={"npm-alias": alias} if alias else {},
                     aliases=[alias] if alias else [],
+                    license_origin=path.name,
+                    hashes=sri_hashes(info.get("integrity")),
                 ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -2732,6 +2779,10 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
             unique.append(dep)
             continue
         kept.aliases.extend(dep.aliases)
+        if not kept.license and dep.license:          # #319: a copy that states it
+            kept.license, kept.license_origin = dep.license, dep.license_origin
+        for alg, value in dep.hashes.items():
+            kept.hashes.setdefault(alg, value)
         if "npm-alias" in kept.properties:
             if "npm-alias" not in dep.properties:
                 del kept.properties["npm-alias"]   # installed under its own name too

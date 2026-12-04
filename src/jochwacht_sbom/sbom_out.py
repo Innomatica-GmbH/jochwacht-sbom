@@ -112,6 +112,9 @@ def _with_build_evidence(
                 if comp.local_license_scope:
                     props.append({"name": properties.name("license-scope"),
                                   "value": comp.local_license_scope})
+    if comp.local_hashes and "hashes" not in entry:
+        entry["hashes"] = [{"alg": alg, "content": value}
+                           for alg, value in sorted(comp.local_hashes.items())]
     if comp.local_cpe and "cpe" not in entry:
         entry["cpe"] = comp.local_cpe
     if comp.patches:
@@ -240,9 +243,19 @@ def build_cyclonedx(
         # 2cfd184); a label that differs stands beside it as a property.
         name = stats.build_product[0]
         version = stats.build_product[1] or release
+    root_licence = ""
+    if not stats.build_product and stats.root_identity and stats.root_identity[0]:
+        # #319: the project's own package.json names it, not the folder
+        name = stats.root_identity[0]
+        version = stats.root_identity[1] or release
+        root_licence = stats.root_identity[2]
     product: dict[str, object] = {"type": "application", "name": name}
     if version:
         product["version"] = version
+    if root_licence:
+        licences = cyclonedx_licenses(root_licence)
+        if licences:
+            product["licenses"] = licences
     if release and release != version:
         product["properties"] = [{"name": "jochwacht:release-label", "value": release}]
     return {

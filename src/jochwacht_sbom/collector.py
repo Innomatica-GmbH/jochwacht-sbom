@@ -14,6 +14,7 @@ anywhere, instantly, with zero setup.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Iterator
@@ -303,6 +304,28 @@ def _build_part(entry: Path) -> str:
                                  or (entry / "manifest.csv").is_file()):
         return "Buildroot"
     return ""
+
+
+def _root_package_json(path: Path) -> list[str]:
+    """[name, version, licence] of the scanned folder's own package.json
+    (#319: the root of the bill is the project, not the folder's name); [] when
+    there is none, it is no regular file in the folder, or it names nothing."""
+    from jochwacht_sbom.core.file_limit import too_large
+    from jochwacht_sbom.sbom.scanner import npm_license
+
+    file = path / "package.json"
+    if not tree.is_file(file) or file.is_symlink() or not tree.inside(file, path) \
+            or too_large(file) or not tree.readable(file):
+        return []
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+        return []
+    version = data.get("version") if isinstance(data.get("version"), str) else ""
+    return [strip_control_chars(data["name"]).strip(), strip_control_chars(version).strip(),
+            strip_control_chars(npm_license(data.get("license")))]
 
 
 def _build_links_outside(path: Path, *, max_depth: int) -> list[str]:
@@ -612,6 +635,9 @@ def collect_components(
                 local_purl=dep.purl or "",
                 declared_range=dep.declared_range or "",
                 properties=dict(getattr(dep, "properties", {}) or {}),
+                local_license=dep.license or "",
+                local_license_origin=dep.license_origin if dep.license else "",
+                local_hashes=dict(dep.hashes),
                 source_type=dep.source_kind or "build-file",
                 tier=_LOCKFILE_TIER,
                 confidence=_MANIFEST_CONFIDENCE,
@@ -675,6 +701,9 @@ def collect_components(
             local_purl=dep.purl or "",
             declared_range=dep.declared_range or "",
             properties=dict(getattr(dep, "properties", {}) or {}),
+            local_license=dep.license or "",
+            local_license_origin=dep.license_origin if dep.license else "",
+            local_hashes=dict(dep.hashes),
             source_type="manifest" if is_floor else "lockfile",
             tier=_LOCKFILE_TIER,
             confidence=_MANIFEST_CONFIDENCE if is_floor else _LOCKFILE_CONFIDENCE,
@@ -880,6 +909,7 @@ def collect_components(
         links_outside=tree.links_outside(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,
+        root_identity=_root_package_json(path),
         # One build that names its product: that is the product (as the suite
         # writes it); of several builds, none is "the" product.
         build_product=(

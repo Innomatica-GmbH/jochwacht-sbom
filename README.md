@@ -127,6 +127,12 @@ is not followed, and the run names it ("Not followed, a link out of the
 scanned folder: var/run"). A file or folder you may not read is named as not
 read; the run goes on.
 
+**What the project states.** Licence and checksum come from the lockfile
+where it states them (npm: `license`, `integrity` as SHA-512), never looked
+up. The root of the bill is the project your `package.json` names, with its
+version and licence, not the folder. The bill holds no dependency graph; the
+run says so, and says how many components lack a licence or a checksum.
+
 **Go: the built modules.** With Go installed, the bill holds the modules
 `go list -deps` names for the build, one version each. Without Go, a
 `vendor/modules.txt` is the list. Without either, the bill holds the
