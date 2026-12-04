@@ -151,7 +151,8 @@ def test_send_uploads_exactly_the_copy_it_names(tmp_path: Path, monkeypatch: Any
 def test_the_summary_and_readme_say_what_goes_up(tmp_path: Path, monkeypatch: Any) -> None:
     root = _tree(tmp_path)
     monkeypatch.setenv("JOCHWACHT_API_KEY", KEY)
-    monkeypatch.setattr("jochwacht_sbom.cli._stdin_is_terminal", lambda: False)
+    monkeypatch.setattr("jochwacht_sbom.cli._stdin_is_terminal", lambda: True)
+    monkeypatch.setattr("jochwacht_sbom.cli.click.confirm", lambda *a, **k: True)
     monkeypatch.setattr(api.Client, "upload",
                         lambda self, sbom, **_: {"status": "new", "mode": "full"})
     res = CliRunner().invoke(main, [str(root), "--send"])

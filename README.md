@@ -141,6 +141,10 @@ The variables of the portal's CI step work as they are: `JOCHWACHT_VERSION`
 (the label), `JOCHWACHT_VERSION_KIND`, `JOCHWACHT_COMMIT` and
 `JOCHWACHT_PURPOSE`.
 
+Without `--yes`, `--send` shows what goes up and asks. Without a terminal
+there is nobody to ask: nothing is sent, and the run ends with exit 2. In CI,
+give `--yes`.
+
 **What goes up.** `--send` uploads the full bill, with every field it holds:
 every component with name, version and purl, and licence, CPE and
 manufacturer where your build or lockfile states them; and from a Yocto or

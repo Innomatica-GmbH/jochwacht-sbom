@@ -771,10 +771,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 _print_default_ending(written, len(components), path_arg, updated=updated)
                 return
         else:
-            # A pipeline wrote --send into its line on purpose: no question
-            # that hangs or fails there, but a line that says so
-            # --yes stays for a terminal.
-            console.print("sending without confirmation (no terminal)")
+            # R5 (coordination, 04.12.2026): --send shows the list and asks.
+            # Without a terminal there is nobody to ask, so nothing is sent;
+            # a pipeline says --yes. Until 0.21.2 this path sent anyway.
+            console.print(
+                "[red]Error:[/red] No terminal for the question: nothing was sent. "
+                "In CI, give --yes explicitly.", soft_wrap=True)
+            click.get_current_context().exit(2)
     if not commit:
         from jochwacht_sbom.release_label import git_head
 

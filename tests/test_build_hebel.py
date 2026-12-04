@@ -137,8 +137,7 @@ def test_send_uploads_the_copy_it_shows(tmp_path: Path, monkeypatch: Any) -> Non
 
     monkeypatch.setattr(api.Client, "upload", fake_upload)
     monkeypatch.setenv("JOCHWACHT_API_KEY", "jw_test_" + "x" * 32)
-    # without --yes the summary is shown (no terminal: no question, but the text)
-    res = CliRunner().invoke(main, [str(root), "--send"])
+    res = CliRunner().invoke(main, [str(root), "--send", "--yes"])
     assert res.exit_code == 0, res.output
     copy = root / ".jochwacht" / "sent.cdx.json"
     assert sent == [copy.read_bytes()]
