@@ -40,7 +40,7 @@ def _runs(job: dict[str, Any]) -> str:
 
 def test_both_uploads_need_the_gate() -> None:
     jobs = _workflow("publish.yml")["jobs"]
-    assert jobs["pypi"]["needs"] == "gate" and jobs["binary"]["needs"] == "gate"
+    assert jobs["wheel"]["needs"] == "gate" and jobs["binary"]["needs"] == "gate"
     gate = _runs(jobs["gate"])
     assert "pip install --require-hashes -r ci/release/audit.txt" in gate
     assert "sh ci/release/gate.sh -r ci/release/runtime.txt -r ci/release/build.txt" in gate
@@ -57,7 +57,7 @@ def test_the_gate_has_no_exception_list() -> None:
 
 def test_the_binary_and_the_wheel_are_built_from_the_locks() -> None:
     jobs = _workflow("publish.yml")["jobs"]
-    binary, wheel = _runs(jobs["binary"]), _runs(jobs["pypi"])
+    binary, wheel = _runs(jobs["binary"]), _runs(jobs["wheel"])
     assert "pip install --require-hashes -r ci/release/runtime.txt -r ci/release/build.txt" \
         in binary
     assert "pip install --no-deps --no-build-isolation ." in binary
@@ -65,9 +65,46 @@ def test_the_binary_and_the_wheel_are_built_from_the_locks() -> None:
     assert "python -m build --no-isolation" in wheel
     assert "binary_sbom.py" in binary and '"$BIN.cdx.json.sha256"' in binary
     assert jobs["binary"]["steps"][-1]["with"]["path"] == "dist/jochwacht-sbom-*"
-    assert jobs["release"]["needs"] == "binary"
+    assert jobs["release"]["needs"] == ["binary", "pypi"]
     release = jobs["release"]["steps"][-1]["with"]["files"]
     assert release == "dist/jochwacht-sbom-*"            # binary, SBOM and both .sha256
+
+
+def _all_needs(jobs: dict[str, Any], name: str) -> set[str]:
+    needs = jobs[name].get("needs", [])
+    direct = {needs} if isinstance(needs, str) else set(needs)
+    return direct.union(*(_all_needs(jobs, n) for n in direct))
+
+
+def test_nothing_is_published_before_every_build_has_passed() -> None:
+    """Coordination, 04.12.2026: no half release when the ARM build fails.
+    PyPI waits for the wheel and every leg of the binary matrix; the GitHub
+    release waits for PyPI (it can be run again, a PyPI upload not)."""
+    jobs = _workflow("publish.yml")["jobs"]
+    publishing = {n for n, j in jobs.items()
+                  if (j.get("permissions") or {}).get("contents") == "write"
+                  or (j.get("permissions") or {}).get("id-token") == "write"}
+    assert publishing == {"pypi", "release"}
+    for name in publishing:
+        assert {"gate", "wheel", "binary"} <= _all_needs(jobs, name), name
+    assert "pypi" in _all_needs(jobs, "release")
+    # the builds themselves cannot publish
+    assert "pypa/gh-action-pypi-publish" not in str(jobs["wheel"])
+    assert jobs["binary"].get("if") is None and jobs["pypi"].get("if") is None
+    assert "release-notes/$GITHUB_REF_NAME.md" in _runs(jobs["gate"])
+
+
+def test_ci_builds_the_aarch64_binary_without_publishing() -> None:
+    tests = _workflow("tests.yml")
+    assert tests[True]["push"] == {"branches": ["main"]}       # YAML 1.1: on = True
+    job = tests["jobs"]["binary"]
+    assert {"runner": "ubuntu-22.04-arm", "arch": "aarch64"} in \
+        job["strategy"]["matrix"]["include"]
+    assert job["permissions"] == {"contents": "read"}
+    runs = _runs(job)
+    assert 'python ci/release/same_bill.py "dist/$BIN" jochwacht-sbom' in runs
+    assert "upload" not in str(job["steps"]) and "release" not in str(
+        [s.get("uses", "") for s in job["steps"]])
 
 
 def test_a_binary_for_x86_64_and_for_aarch64() -> None:
