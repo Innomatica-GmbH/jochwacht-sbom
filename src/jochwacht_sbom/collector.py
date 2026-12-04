@@ -336,6 +336,20 @@ def _requirements_incomplete(root: Path) -> list[str]:
     return out
 
 
+def _parts_inside(file: Path, root: Path) -> tuple[str, ...]:
+    """The folders and name of *file* below the scanned *root* (#430); a
+    file outside it (never expected) gives its name only."""
+    for base in (root, root.resolve()):
+        try:
+            return file.relative_to(base).parts
+        except ValueError:
+            continue
+    try:
+        return file.resolve().relative_to(root.resolve()).parts
+    except (OSError, ValueError):
+        return (file.name,)
+
+
 def is_placeholder(version: str) -> bool:
     """#301 (kunde3, dcm4che): ``${project.version}`` is a property a reader
     could not resolve, no version. No version of any ecosystem holds a $."""
@@ -842,7 +856,9 @@ def collect_components(
         key = (_identity(pdep.name), pdep.version)
         if key in merged:
             continue
-        src_parts = Path(pdep.source_file).parts if pdep.source_file else ()
+        # #430: the parts INSIDE the scanned folder only — a checkout under
+        # /home/ci/tests/app is no test material (as path 1, rel_parts).
+        src_parts = _parts_inside(Path(pdep.source_file), path) if pdep.source_file else ()
         # A ≤2-char token from test material is a stripped linker flag
         # (`-lev`→ev, `-luv`→uv), not a component — the suite drops these
         # (Befund 75 parity); keeping them only cluttered the excluded list.
