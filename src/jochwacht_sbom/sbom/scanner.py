@@ -1849,6 +1849,7 @@ def _run_go(args: list[str], cwd: Path, timeout: float = 180.0) -> tuple[bool, s
     try:
         proc = subprocess.run(  # noqa: S603,S607 — fixed args, no user text
             ["go", *args], cwd=str(cwd), capture_output=True, text=True,
+            encoding="utf-8", errors="replace",   # go writes UTF-8, whatever the locale
             timeout=timeout, env={**os.environ, **GO_OFFLINE_ENV},
         )
     except (subprocess.SubprocessError, OSError) as exc:
