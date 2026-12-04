@@ -1,23 +1,30 @@
 """Send the SBOM to Jochwacht and read the light of its version (stdlib only).
 
-In the upload step the customer chooses our collector or an
-own SBOM sent with curl. This is the collector's way: the SBOM it wrote goes
-to the subscription (contract §7.1/§16.2), the answer with ``status_href`` is
-kept in ``.jochwacht/last-upload.json``, and ``jochwacht-sbom status`` reads
-the light of that version (§16.3): 200 green, yellow or waiting for a person,
-422 red, 424 not checkable, 503 still running, 429 over a budget.
+In the upload step the customer chooses our collector or an own SBOM sent with
+curl. This is the collector's way, on the REST contract v1 of the service
+(``docs/api/v1`` of the service, ``paths/ci.yaml``): the SBOM goes to
+``POST /v1/sbom-uploads`` with the headers X-Product, X-Version,
+X-Version-Kind, X-Commit and X-Built-At; the answer (``UploadResult``) names
+``light_href``, the light of THIS upload, and is kept in
+``.jochwacht/last-upload.json``. ``jochwacht-sbom status`` asks that light:
+200 the light, 422 ``release_blocked`` (only with purpose=release), 503
+``light_pending`` and 429 ``rate_limited`` asked again after Retry-After, 409
+``upload_superseded`` when a later upload of the version replaced this one.
+Every refusal is a problem of RFC 9457 with a fixed ``code``.
 
-The rules of the curl line hold here too (§16.4): https only, no redirect is
+The rules of the curl line hold here too: https only, no redirect is
 followed, the key comes from the environment and is never printed, logged,
 saved or part of an address.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import http.client
 import json
 import os
 import re
+import socket
 import ssl
 import time
 import unicodedata
@@ -36,15 +43,27 @@ DEFAULT_API_URL = "https://api.jochwacht.dev"
 KEY_ENV = "JOCHWACHT_API_KEY"
 URL_ENV = "JOCHWACHT_API_URL"
 PRODUCT_ENV = "JOCHWACHT_PRODUCT"
-#: The release label of the version sent (contract of 27, X-Release, §7.1).
+#: The label of the version sent (X-Version). JOCHWACHT_VERSION is the name the
+#: portal's CI step uses; JOCHWACHT_RELEASE the collector's older one. Both are read.
 RELEASE_ENV = "JOCHWACHT_RELEASE"
-UPLOAD_PATH = "/api/v1/subscriptions/sbom-versions"
-#: The product's current version, named like the upload names it (§16.3).
-CURRENT_STATUS_PATH = "/api/v1/subscriptions/sbom-versions/status"
+VERSION_ENV = "JOCHWACHT_VERSION"
+#: X-Version-Kind: branch (replaced by every upload) or tag (pinned); never guessed.
+KIND_ENV = "JOCHWACHT_VERSION_KIND"
+#: X-Commit: the commit the SBOM was built from (7 to 64 hex digits).
+COMMIT_ENV = "JOCHWACHT_COMMIT"
+#: purpose of the light: build (never refused) or release (422 release_blocked).
+PURPOSE_ENV = "JOCHWACHT_PURPOSE"
+KINDS = ("branch", "tag")
+PURPOSES = ("build", "release")
+UPLOAD_PATH = "/v1/sbom-uploads"
+#: The light of a version (contract v1 ``light``): the product by its id only.
+VERSION_LIGHT_PATH = "/v1/products/{product}/versions/{label}/light"
 LAST_UPLOAD = Path(".jochwacht") / "last-upload.json"
+#: The service's limit for one SBOM (errors.yaml file_too_large, both upload ways).
+MAX_SBOM_BYTES = 20 * 1024 * 1024
 
-_TIMEOUT_SECONDS = 60
-_RETRY_DEFAULT = {503: 15.0, 429: 60.0}
+_TIMEOUT_SECONDS = 300
+_RETRY_DEFAULT = {503: 30.0, 429: 60.0}
 #: A key is printable ASCII without blanks. Checked before any request: a line
 #: break in a header value would make the HTTP library fail with the value in
 #: its message.
@@ -52,14 +71,16 @@ _KEY_FORM = re.compile(r"[\x21-\x7e]+")
 #: Not allowed in a product name: control and format characters (invisible ones
 #: like U+200B or U+202E among them), line and paragraph separators, surrogates.
 _NAME_FORBIDDEN = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs"})
-#: Longest product name the API takes (contract §7.1, product_name_invalid).
+#: Longest product name the API takes (X-Product, product_name_invalid).
 _PRODUCT_NAME_MAX = 200
-#: Longest release label the API takes (release_label_invalid); never shortened.
+#: Longest label the API takes (X-Version, version_label_invalid); never shortened.
 _RELEASE_LABEL_MAX = 100
-
-#: How many reachable products a "product_required" answer names at most.
-_PRODUCTS_SHOWN = 10
-_HREF_PREFIX = "/api/v1/"
+#: The labels the service takes for no version at all (version_label_missing).
+_NO_VERSION = frozenset({"unspecified", "noassertion", "none", "unknown", "n/a", "-"})
+_COMMIT_FORM = re.compile(r"[0-9A-Fa-f]{7,64}")
+_PRODUCT_ID = re.compile(r"prd_[0-9A-Za-z]{16,26}")
+#: The light of an upload, as the service writes light_href.
+_LIGHT_HREF = re.compile(r"/v1/sbom-uploads/upl_[0-9A-Za-z]{16,26}/light")
 
 
 class ApiError(JochwachtError):
@@ -113,11 +134,11 @@ def check_product(product: str) -> str:
 
 
 def check_release(label: str) -> str:
-    """The release label without blanks at the edges, "" when none. It goes into
-    the X-Release header as UTF-8 bytes; a line break, a control or an invisible
-    character, or more than 100 characters, is refused before any request:
-    the server would refuse it (release_label_invalid) and a label is never
-    shortened (contract of 27)."""
+    """The label of the version without blanks at the edges, "" when none. It
+    goes into the X-Version header as UTF-8 bytes; a line break, a control or an
+    invisible character, more than 100 characters, or a path step ("." or "..")
+    is refused before any request: the service would refuse it
+    (version_label_invalid), and a label is never shortened."""
     name = label.strip(" \t")
     if any(unicodedata.category(c) in _NAME_FORBIDDEN for c in name):
         msg = ("The release label holds a line break, a control or an invisible "
@@ -128,7 +149,35 @@ def check_release(label: str) -> str:
                f"({len(name)}); it is never shortened. Choose a shorter one in --release "
                f"or {RELEASE_ENV}.")
         raise ApiError(msg)
+    if name in (".", ".."):
+        msg = f"The release label {name!r} is a path step; choose another in --release."
+        raise ApiError(msg)
+    if name.casefold() in _NO_VERSION:
+        msg = (f"The release label {name!r} says that no version is known; name the "
+               f"version in --release or {RELEASE_ENV}.")
+        raise ApiError(msg)
     return name
+
+
+def check_kind(kind: str) -> str:
+    """branch or tag, "" when none named. Never guessed: the service refuses an
+    upload without it (version_kind_missing)."""
+    name = kind.strip().lower()
+    if name and name not in KINDS:
+        msg = (f"The version kind must be branch or tag (got {_clean(kind)[:20]!r}); "
+               f"name it with --version-kind or {KIND_ENV}.")
+        raise ApiError(msg)
+    return name
+
+
+def check_commit(commit: str) -> str:
+    """The commit hash (7 to 64 hex digits), "" when none."""
+    name = commit.strip()
+    if name and not _COMMIT_FORM.fullmatch(name):
+        msg = (f"{COMMIT_ENV} / --commit must be a commit hash of 7 to 64 hex digits; "
+               "nothing was sent.")
+        raise ApiError(msg)
+    return name.lower()
 
 
 def _clean(text: object) -> str:
@@ -136,65 +185,70 @@ def _clean(text: object) -> str:
     return "".join(c for c in str(text) if unicodedata.category(c) not in _NAME_FORBIDDEN)
 
 
-def _upload_refusal(code: str, raw: bytes) -> str:
-    """Our own sentence for the codes of the keys per company; "" for any other code."""
-    if code == "api_key_missing":
-        return f"No API key was sent. Set {KEY_ENV} (never on the command line)."
-    if code == "api_key_invalid":
-        return (f"The API key is unknown or blocked. Create a key in the portal and set "
-                f"{KEY_ENV}.")
-    if code == "product_inactive":
-        return "This product is not active. Check it in the portal."
-    if code == "product_name_invalid":
-        return (f"The product name is longer than {_PRODUCT_NAME_MAX} characters. "
-                "Copy the name from the portal again.")
-    if code == "api_key_scope":
-        return ("This API key is limited to other products. Use a key for this product, "
-                "or extend the key in the portal.")
-    if code == "product_unknown":
-        return (f"This product does not exist. Create it in the portal, or check the name "
-                f"in --product or {PRODUCT_ENV}.")
-    if code == "release_label_missing":
-        return (f"The release of this version is not named. Name it with --release "
-                f"(for example 1.4.2) or {RELEASE_ENV}.")
-    if code == "release_label_invalid":
-        return (f"The release label is empty after cleaning or longer than "
-                f"{_RELEASE_LABEL_MAX} characters. Choose another in --release or "
-                f"{RELEASE_ENV}.")
-    if code == "subscription_inactive":
-        return "The subscription is not active. Check it in the portal."
-    if code == "product_required":
-        names: list[str] = []
-        try:
-            err = json.loads(raw.decode("utf-8", errors="replace")).get("error", {})
-            products = err.get("products") if isinstance(err, dict) else None
-        except (json.JSONDecodeError, AttributeError):
-            products = None
-        for item in products if isinstance(products, list) else []:
-            if isinstance(item, dict):
-                name = _clean(item.get("name") or item.get("public_id") or "").strip()
-                if name:
-                    names.append(name[:80])
-        listed = ", ".join(names[:_PRODUCTS_SHOWN])
-        if len(names) > _PRODUCTS_SHOWN:
-            listed += f" and {len(names) - _PRODUCTS_SHOWN} more"
-        return (f"Your key reaches several products. Name one with --product or "
-                f"{PRODUCT_ENV}" + (f": {listed}." if listed else "."))
-    return ""
+#: Our sentence per code of the upload (errors.yaml); every other code keeps
+#: the service's fixed title.
+_UPLOAD_SENTENCES = {
+    "api_key_missing": f"No API key was sent. Set {KEY_ENV} (never on the command line).",
+    "api_key_invalid": (f"The API key is unknown or revoked. Create a key in the portal and "
+                        f"set {KEY_ENV}."),
+    "scope_missing": ("This API key may not upload SBOMs. Use a CI key with the scope "
+                      "sbom_upload, or extend the key in the portal."),
+    "subscription_inactive": "The subscription is not active. Check it in the portal.",
+    "monitoring_ended": "The monitoring of this subscription has ended.",
+    "not_found": (f"This product does not exist for your key. Create it in the portal, or "
+                  f"check --product or {PRODUCT_ENV} (its id prd_… or its name as in the "
+                  f"portal); the upload never creates a product."),
+    "product_missing": f"The product is not named. Name it with --product or {PRODUCT_ENV}.",
+    "product_name_invalid": (f"The product name is longer than {_PRODUCT_NAME_MAX} characters "
+                             "or holds a control character. Copy it from the portal again."),
+    "version_label_missing": (f"The release of this version is not named. Name it with "
+                              f"--release (for example 1.4.2) or {RELEASE_ENV}."),
+    "version_label_invalid": (f"The release label is not valid (empty, longer than "
+                              f"{_RELEASE_LABEL_MAX} characters, a path step or a control "
+                              f"character). Choose another in --release."),
+    "version_kind_missing": (f"The kind of the version is not named. Name it with "
+                             f"--version-kind branch|tag or {KIND_ENV}."),
+    "version_kind_conflict": ("This version exists with the other kind (branch or tag). "
+                              "Use the kind it has, or another label."),
+    "version_withdrawn": "This version is withdrawn. Restore it in the portal first.",
+    "product_archived": "This product is archived. Take it up again in the portal first.",
+    "sbom_correction_pending": ("The SBOM changes a release in the field and waits for a "
+                                "person to confirm it in the portal; the SBOM in force stays "
+                                "monitored until then."),
+    "file_too_large": "The SBOM is larger than 20 MB.",
+    "sbom_too_many_components": "The SBOM has more than 10 000 components.",
+    "rate_limited": "Too many calls with this key; wait a minute and send again.",
+}
 
 
-def _status_refusal(code: str) -> str:
-    """Our own sentence for the status codes of §16.3; "" for any other code."""
-    if code == "not_found":
-        return ("Nothing to show for this key: the product is unknown, belongs to another "
-                "company or lies outside the key's products, the key is unknown or blocked, "
-                "or this version was not sent with this key or has been replaced.")
-    if code == "product_required":
-        return (f"Your key reaches several products. Name one with --product or "
-                f"{PRODUCT_ENV}.")
-    if code == "premium_required":
-        return "The preliminary result (--preliminary) is part of Premium."
-    return ""
+def _problem(raw: bytes) -> dict[str, Any]:
+    """The problem of RFC 9457 as a dict, {} when the body is none."""
+    try:
+        body = json.loads(raw.decode("utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _refusal_text(raw: bytes, key: str, sentences: Mapping[str, str]) -> tuple[str, str]:
+    """``(code, sentence)`` of a refusal, the key removed, cleaned at the source
+    (sicherheit-2): no escape sequence reaches a log."""
+    problem = _problem(raw)
+    code = _clean(problem.get("code") or "")[:64]
+    sentence = sentences.get(code) or _clean(
+        problem.get("detail") or problem.get("title") or "")[:300]
+    if not problem:
+        sentence = _clean(raw.decode("utf-8", errors="replace")[:200])
+    where = problem.get("portal_url")
+    if isinstance(where, str) and where.startswith("https://"):
+        sentence += f" {_clean(where)[:300]}"
+    fields = problem.get("errors")
+    if code == "invalid_parameter" and isinstance(fields, list):
+        named = [_clean(f.get("pointer", "")) + " " + _clean(f.get("reason", ""))
+                 for f in fields[:5] if isinstance(f, dict)]
+        if named:
+            sentence += " (" + "; ".join(n.strip() for n in named) + ")"
+    return _redact(code, key), _redact(sentence, key)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -219,26 +273,38 @@ def _redact(text: str, key: str) -> str:
     return text.replace(key, "***") if key else text
 
 
-def _error_text(raw: bytes, status: int, key: str) -> tuple[str, str]:
-    """``(code, sentence)`` from the error shape of §4, the key removed."""
-    try:
-        body = json.loads(raw.decode("utf-8", errors="replace"))
-        err = body.get("error") if isinstance(body, dict) else None
-    except json.JSONDecodeError:
-        err = None
-    if isinstance(err, dict):
-        code = _clean(err.get("code") or "")
-        sentence = _clean(err.get("message") or "")
+def _unreachable(base: str, exc: BaseException, key: str) -> ApiError:
+    """A sentence that names the address and the variable, never a raw trace."""
+    reason = getattr(exc, "reason", exc)
+    host = urllib.parse.urlsplit(base).hostname or base
+    if isinstance(reason, socket.gaierror):
+        msg = (f"{host} is not reachable (the name does not resolve). Set the address of "
+               f"your Jochwacht service in {URL_ENV}. Nothing was sent.")
     else:
-        code, sentence = "", _clean(raw.decode("utf-8", errors="replace")[:200])
-    # cleaned at the source (sicherheit-2): no escape sequence reaches a log
-    return _redact(code, key), _redact(sentence, key)
+        msg = (f"Could not reach {base}: {_redact(_clean(reason), key)}. The address comes "
+               f"from {URL_ENV}. Nothing was sent.")
+    return ApiError(msg)
+
+
+@dataclass(frozen=True)
+class UploadVersion:
+    """What the upload says about the version (headers of ``uploadSbom``)."""
+
+    label: str
+    kind: str
+    commit: str = ""
+    built_at: str = ""
 
 
 @dataclass(frozen=True)
 class StatusResult:
     exit_code: int
     line: str
+
+
+def built_now() -> str:
+    """X-Built-At: now, RFC 3339 in UTC with ``Z``."""
+    return dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Client:
@@ -249,41 +315,57 @@ class Client:
         self._key = key
         self._opener = opener if opener is not None else build_opener()
 
-    def _request(self, path: str, *, data: bytes | None = None, product: str = "",
-                 release: str = "",
+    def _request(self, path: str, *, data: bytes | None = None,
+                 extra: Mapping[str, str | bytes] | None = None,
                  accept: str = "application/json") -> urllib.request.Request:
         headers: dict[str, Any] = {"X-Api-Key": self._key, "Accept": accept,
                                    "User-Agent": f"jochwacht-sbom/{__version__}"}
-        name = check_product(product)
-        if name:
-            # UTF-8 bytes: http.client would encode a str as latin-1 and fail on
-            # any other character; the API reads the bytes back (contract of 27).
-            headers["X-Product"] = name.encode("utf-8")
-        label = check_release(release)
-        if label:
-            headers["X-Release"] = label.encode("utf-8")
+        headers.update(extra or {})
         if data is not None:
-            headers["Content-Type"] = "application/vnd.cyclonedx+json"
+            headers["Content-Type"] = "application/octet-stream"
         return urllib.request.Request(  # noqa: S310 — https checked in api_base
             self.base + path, data=data, headers=headers,
             method="POST" if data is not None else "GET")
 
-    def upload(self, sbom: bytes, *, product: str, release: str = "") -> dict[str, Any]:
-        """POST the SBOM bytes as written (§7.1); the answer of §16.2."""
-        req = self._request(UPLOAD_PATH, data=sbom, product=product, release=release)
+    def upload(self, sbom: bytes, *, product: str, version: UploadVersion) -> dict[str, Any]:
+        """POST the SBOM bytes as written to /v1/sbom-uploads; the UploadResult."""
+        name = check_product(product)
+        if not name:
+            raise ApiError(f"The product is not named: --product or {PRODUCT_ENV}. "
+                           "Nothing was sent.")
+        label = check_release(version.label)
+        kind = check_kind(version.kind)
+        if not kind:
+            raise ApiError(f"The version kind is not named: --version-kind branch|tag or "
+                           f"{KIND_ENV}. Nothing was sent.")
+        if len(sbom) > MAX_SBOM_BYTES:
+            raise ApiError(f"The SBOM is {len(sbom)} bytes; the service takes at most 20 MB. "
+                           "Nothing was sent.")
+        # UTF-8 bytes: http.client would encode a str as latin-1 and fail on any
+        # other character; the service reads the bytes back as UTF-8.
+        extra: dict[str, str | bytes] = {"X-Product": name.encode("utf-8"),
+                                         "X-Version-Kind": kind}
+        if label:
+            extra["X-Version"] = label.encode("utf-8")
+        commit = check_commit(version.commit)
+        if commit:
+            extra["X-Commit"] = commit
+        if version.built_at:
+            extra["X-Built-At"] = version.built_at
+        req = self._request(UPLOAD_PATH, data=sbom, extra=extra)
         try:
             with self._opener.open(req, timeout=_TIMEOUT_SECONDS) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
-            raw = exc.read()
-            code, sentence = _error_text(raw, exc.code, self._key)
-            ours = _redact(_upload_refusal(code, raw), self._key)
-            msg = f"Jochwacht refused the SBOM (HTTP {exc.code} {code}): {ours or sentence}"
+            code, sentence = _refusal_text(exc.read(), self._key, _UPLOAD_SENTENCES)
+            if exc.code == 404 and not code:
+                sentence = (f"{self.base} has no {UPLOAD_PATH}: is {URL_ENV} the address "
+                            f"of your Jochwacht service?")
+            msg = f"Jochwacht refused the SBOM (HTTP {exc.code} {code}): {sentence}".replace(
+                "  ", " ")
             raise ApiError(msg) from None
         except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            msg = f"Could not reach {self.base}: {_redact(str(reason), self._key)}"
-            raise ApiError(msg) from None
+            raise _unreachable(self.base, exc, self._key) from None
         except (ValueError, http.client.HTTPException) as exc:
             msg = f"The request to {self.base} failed ({type(exc).__name__})."
             raise ApiError(msg) from None
@@ -291,32 +373,29 @@ class Client:
             answer = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             answer = None
-        if not isinstance(answer, dict):
+        if not isinstance(answer, dict) or "sbom_upload_public_id" not in answer:
             msg = f"Jochwacht answered something that is no upload answer from {self.base}."
             raise ApiError(msg)
         return answer
 
-    def status_once(self, path: str, *, product: str) -> tuple[int, dict[str, Any], float | None]:
-        """One status call: ``(HTTP status, body, Retry-After seconds)``."""
-        req = self._request(path, product=product)
+    def status_once(self, path: str) -> tuple[int, str, dict[str, Any], float | None]:
+        """One light call: ``(HTTP status, text line, problem, Retry-After seconds)``.
+        Asked with ``Accept: text/plain``: the light (200, and 422 release_blocked)
+        comes as one ready sentence; every other answer stays a problem."""
+        req = self._request(path, accept="text/plain")
         try:
-            with self._opener.open(req, timeout=_TIMEOUT_SECONDS) as resp:
+            with self._opener.open(req, timeout=60) as resp:
                 status, raw, headers = resp.status, resp.read(), resp.headers
         except urllib.error.HTTPError as exc:
             status, raw, headers = exc.code, exc.read(), exc.headers
         except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
-            reason = getattr(exc, "reason", exc)
-            msg = f"Could not reach {self.base}: {_redact(str(reason), self._key)}"
-            raise ApiError(msg) from None
+            raise _unreachable(self.base, exc, self._key) from None
         except (ValueError, http.client.HTTPException) as exc:
             msg = f"The request to {self.base} failed ({type(exc).__name__})."
             raise ApiError(msg) from None
-        try:
-            body = json.loads(raw.decode("utf-8", errors="replace"))
-        except json.JSONDecodeError:
-            body = {}
-        if not isinstance(body, dict):
-            body = {}
+        kind = (headers.get("Content-Type") or "") if headers is not None else ""
+        problem = _problem(raw) if "json" in kind else {}
+        line = "" if problem else _clean(raw.decode("utf-8", errors="replace").strip())[:500]
         after: float | None = None
         value = headers.get("Retry-After") if headers is not None else None
         if value:
@@ -324,67 +403,91 @@ class Client:
                 after = max(0.0, float(value))
             except ValueError:
                 after = None
-        return status, body, after
+        return status, _redact(line, self._key), problem, after
 
-    def line_of(self, body: dict[str, Any], status: int) -> str:
-        """The ready line of the body (§16.3); without one the error code and
-        our sentence for it (or the server's) — the key removed in every case."""
-        line = body.get("line")
-        if isinstance(line, str) and line:
-            return _redact(_clean(line), self._key)
-        raw_err = body.get("error")
-        err: dict[str, Any] = raw_err if isinstance(raw_err, dict) else {}
-        code = _clean(err.get("code") or "")
-        sentence = _status_refusal(code) or _clean(err.get("message") or "")
-        return _redact(f"Jochwacht answered HTTP {status} {code}: {sentence}".strip(), self._key)
+    def line_of(self, status: int, line: str, problem: dict[str, Any]) -> str:
+        """The ready sentence; without one the code and a sentence for it."""
+        if line:
+            return line
+        raw = json.dumps(problem).encode("utf-8")
+        code, sentence = _refusal_text(raw, self._key, _STATUS_SENTENCES)
+        return f"Jochwacht answered HTTP {status} {code}: {sentence}".strip()
 
 
-def status_path(href: str | None, *, preliminary: bool) -> str:
-    """The path to ask: the saved ``status_href`` (a path of this API, never
-    another host) or the current version's route."""
+#: Our sentence per code of the light (errors.yaml).
+_STATUS_SENTENCES = {
+    "not_found": ("Nothing to show for this key: the upload or product is unknown or "
+                  "belongs to another company, or the key is not the one that sent it."),
+    "upload_superseded": ("A later upload of this version replaced this one; the light of "
+                          "this build is undetermined. Run the pipeline again, or ask the "
+                          "light of the version (--product prd_… --release …)."),
+    "sbom_correction_pending": ("This upload waits for a person to confirm it in the "
+                                "portal."),
+    "light_pending": ("The version is still compared with the sources; ask again later "
+                      "(--wait)."),
+    "api_key_invalid": f"The API key is unknown or revoked; check {KEY_ENV}.",
+    "api_key_missing": f"No API key was sent. Set {KEY_ENV}.",
+    "scope_missing": "This API key may not read the light (scope ci_status).",
+    "rate_limited": "Too many calls with this key; ask again later.",
+}
+
+
+def status_path(href: str | None, *, product: str = "", label: str = "",
+                purpose: str = "build") -> str:
+    """The path to ask: the saved ``light_href`` (a path of this API, never
+    another host), else the light of the version by product id and label."""
+    if purpose not in PURPOSES:
+        msg = f"--purpose must be build or release (got {_clean(purpose)[:20]!r})."
+        raise ApiError(msg)
     if href:
         parts = urllib.parse.urlsplit(href)
-        clean = urllib.parse.urljoin("/", parts.path)
-        if (parts.scheme or parts.netloc or not href.startswith(_HREF_PREFIX)
-                or clean != parts.path):
-            msg = f"The status address {href!r} is no path of the Jochwacht API."
+        if parts.scheme or parts.netloc or parts.query or not _LIGHT_HREF.fullmatch(parts.path):
+            msg = f"The light address {_clean(href)[:120]!r} is no light of a Jochwacht upload."
             raise ApiError(msg)
         path = parts.path
     else:
-        path = CURRENT_STATUS_PATH
-    return path + ("?preliminary=1" if preliminary else "")
+        prd = product.strip()
+        if not _PRODUCT_ID.fullmatch(prd):
+            msg = ("Without a saved upload, status needs the product's id (prd_… as in the "
+                   "portal; a name is not enough here) and --release.")
+            raise ApiError(msg)
+        name = check_release(label)
+        if not name:
+            msg = "Without a saved upload, status needs --release: the label of the version."
+            raise ApiError(msg)
+        path = VERSION_LIGHT_PATH.format(product=prd,
+                                         label=urllib.parse.quote(name, safe=""))
+    return f"{path}?purpose={purpose}"
 
 
 def wait_for_status(
     client: Client,
     *,
-    href: str | None,
-    product: str,
-    preliminary: bool,
+    path: str,
     wait: float,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> StatusResult:
-    """Ask until there is a light or *wait* seconds are over. 200 → 0,
-    422 → 1, 424 and every other answer → 2 at once; 503 and 429 are asked
-    again after Retry-After while time is left, then 2."""
-    path = status_path(href, preliminary=preliminary)
+    """Ask until there is a light or *wait* seconds are over. 200 → 0 (the
+    light, whatever its colour: with purpose=build it never refuses), 422
+    release_blocked → 1, 503 and 429 asked again after Retry-After while time
+    is left, then 2; every other answer → 2 at once."""
     deadline = clock() + max(0.0, wait)
     while True:
-        status, body, after = client.status_once(path, product=product)
-        line = client.line_of(body, status)
+        status, line, problem, after = client.status_once(path)
+        text = client.line_of(status, line, problem)
         if status == 200:
-            return StatusResult(0, line)
-        raw_err = body.get("error")
-        if status == 422 and isinstance(raw_err, dict) and raw_err.get("code") == "verdict_red":
-            return StatusResult(1, line)
+            return StatusResult(0, text)
+        code = problem.get("code")
+        if status == 422 and (code == "release_blocked" or (not problem and line)):
+            return StatusResult(1, text)
         if status in _RETRY_DEFAULT:
             delay = after if after is not None else _RETRY_DEFAULT[status]
             if clock() + delay > deadline:
-                return StatusResult(2, line)
+                return StatusResult(2, text)
             sleep(delay)
             continue
-        return StatusResult(2, line)
+        return StatusResult(2, text)
 
 
 def save_last_upload(project_dir: Path, base: str, answer: dict[str, Any]) -> Path:

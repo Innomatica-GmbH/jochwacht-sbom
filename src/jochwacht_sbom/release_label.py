@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 _SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")   # SHA-1 or SHA-256
 _REF_LIMIT = 1 << 20          # packed-refs, HEAD and loose refs: never more than 1 MiB
 _OBJECT_LIMIT = 1 << 16       # a tag object holds a few lines; more is not one
+#: Where a label came from when it is the one git tag on HEAD: such a label is
+#: a tag (X-Version-Kind) by proof, not by guess.
+GIT_TAG_SOURCE = "the git tag on the current commit"
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -152,6 +155,24 @@ def git_tag_on_head(path: Path) -> tuple[list[str], str]:
     return sorted(found), ""
 
 
+def _repository(path: Path) -> Path | None:
+    """``<path>/.git`` as a folder inside the scanned path, else None."""
+    git = path / ".git"
+    if git.is_symlink() or not git.is_dir() or not _inside(git, path):
+        return None
+    return git
+
+
+def git_head(path: Path) -> str:
+    """The commit of HEAD in ``<path>/.git`` (X-Commit), "" when there is none.
+    Read as files, like the tags; git itself is never run."""
+    git = _repository(path)
+    if git is None:
+        return ""
+    packed, _ = _packed(git)
+    return _head(git, packed)
+
+
 def build_version_is_default(kind: str, version: str, tool_version: str) -> bool:
     """A product version a build tool writes by itself, never the customer's:
     Buildroot's own version (generate-cyclonedx --project-version defaults to
@@ -172,7 +193,7 @@ def derive(path: Path, stats: CheckStats) -> tuple[str, str, str]:
     customer names one."""
     tags, note = git_tag_on_head(path)
     if len(tags) == 1:
-        return tags[0], "the git tag on the current commit", ""
+        return tags[0], GIT_TAG_SOURCE, ""
     if len(tags) > 1:
         return "", "", (f"the current commit carries several git tags ({', '.join(tags)}); "
                         "name the one this version is")

@@ -49,8 +49,9 @@ def test_help_names_the_subscription_send() -> None:
 
 def test_send_success_promises_nothing(tmp_path: Path) -> None:
     proj = _project(tmp_path)
-    answer = {"status": "new", "product": "prd_1", "version": 5, "components": 1,
-              "status_href": "/api/v1/products/prd_1/sbom-versions/5/status"}
+    from test_send_status import result
+
+    answer = result(label="5")
     with patch("jochwacht_sbom.api.Client.upload", return_value=answer) as up:
         res = CliRunner().invoke(main, [str(proj), "--send", "--yes"],
                                  env={"JOCHWACHT_API_KEY": "jw_test_" + "k" * 24})

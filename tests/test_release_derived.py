@@ -15,15 +15,18 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from click.testing import CliRunner
 from test_build_hebel import _tree
-from test_send_status import KEY
+from test_send_status import KEY, result
 
 from jochwacht_sbom import api
 from jochwacht_sbom.cli import main
+
+if TYPE_CHECKING:
+    from jochwacht_sbom.api import UploadVersion
 
 EXCERPT = Path(__file__).parent / "fixtures" / "yocto_scarthgap4_excerpt"
 ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
@@ -63,16 +66,23 @@ def _buildroot(tmp_path: Path, product_version: str) -> Path:
     return root
 
 
-def _send(proj: Path, monkeypatch: Any, *args: str) -> tuple[Any, list[dict[str, Any]]]:
+def _send(proj: Path, monkeypatch: Any, *args: str,
+          kind: str | None = "tag") -> tuple[Any, list[dict[str, Any]]]:
     calls: list[dict[str, Any]] = []
 
-    def upload(self: Any, sbom: bytes, *, product: str, release: str = "") -> dict[str, Any]:
-        calls.append({"sbom": sbom, "release": release})
-        return {"status": "new", "label": release, "mode": "full"}
+    def upload(self: Any, sbom: bytes, *, product: str,
+               version: UploadVersion) -> dict[str, Any]:
+        calls.append({"sbom": sbom, "release": version.label, "kind": version.kind,
+                      "commit": version.commit})
+        return result(label=version.label, kind=version.kind)
 
     monkeypatch.setattr(api.Client, "upload", upload)
     monkeypatch.setenv("JOCHWACHT_API_KEY", KEY)
     monkeypatch.delenv(api.RELEASE_ENV, raising=False)
+    if kind is None:
+        monkeypatch.delenv(api.KIND_ENV, raising=False)
+    else:
+        monkeypatch.setenv(api.KIND_ENV, kind)
     res = CliRunner().invoke(main, [str(proj), "--send", "--yes", *args])
     return res, calls
 
@@ -85,10 +95,36 @@ def _out(res: Any) -> str:
 def test_the_tag_on_head_is_the_release(tmp_path: Path, monkeypatch: Any) -> None:
     proj = _python(tmp_path)
     _tagged(proj, "v1.4.2")
-    res, calls = _send(proj, monkeypatch)
+    res, calls = _send(proj, monkeypatch, kind=None)
     assert res.exit_code == 0, res.output
     assert [c["release"] for c in calls] == ["v1.4.2"]
+    # the one tag on HEAD is a tag by proof (X-Version-Kind), never a guess
+    assert [c["kind"] for c in calls] == ["tag"]
+    head = subprocess.run(["git", "-C", str(proj), "rev-parse", "HEAD"], check=True, env=ENV,
+                          capture_output=True, text=True).stdout.strip()
+    assert [c["commit"] for c in calls] == [head]   # X-Commit from the scanned .git
     assert "Release label v1.4.2 from the git tag on the current commit" in _out(res)
+
+
+@needs_git
+def test_a_branch_named_in_the_environment_wins_over_the_tag_kind(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    proj = _python(tmp_path)
+    _tagged(proj, "v1.4.2")
+    res, calls = _send(proj, monkeypatch, kind="branch")
+    assert res.exit_code == 0, res.output
+    assert [c["kind"] for c in calls] == ["branch"]
+
+
+def test_a_build_version_without_a_kind_is_refused_before_sending(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
+    """A version the build states says nothing about branch or tag: the kind
+    is never guessed."""
+    res, calls = _send(_buildroot(tmp_path, "3.2.0"), monkeypatch, kind=None)
+    assert res.exit_code == 1 and calls == []
+    assert "--version-kind" in _out(res) and "Nothing was sent" in _out(res)
 
 
 @needs_git

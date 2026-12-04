@@ -48,8 +48,9 @@ _KEY = "jw_test_" + "k" * 24  # a stand-in, never a real key
 
 
 def _answer() -> dict[str, object]:
-    return {"status": "new", "product": "prd_1", "version": 5, "components": 1,
-            "status_href": "/api/v1/products/prd_1/sbom-versions/5/status"}
+    from test_send_status import result
+
+    return result(label="5")
 
 
 def test_send_happy_path_names_the_version(
@@ -59,7 +60,7 @@ def test_send_happy_path_names_the_version(
     environment); the answer names the version."""
     from jochwacht_sbom import api
 
-    monkeypatch.setattr(api.Client, "upload", lambda self, sbom, *, product, release="": _answer())
+    monkeypatch.setattr(api.Client, "upload", lambda self, sbom, *, product, version: _answer())
     monkeypatch.setenv("JOCHWACHT_API_KEY", _KEY)
     result = CliRunner().invoke(check_cli.main, [str(demo_project), "--send", "--yes"])
     assert result.exit_code == 0, result.stderr
@@ -110,7 +111,7 @@ def test_upload_error_maps_to_exit_1(
 ) -> None:
     from jochwacht_sbom import api
 
-    def _boom(self: object, sbom: bytes, *, product: str, release: str = "") -> dict[str, object]:
+    def _boom(self: object, sbom: bytes, *, product: str, version: object) -> dict[str, object]:
         raise api.ApiError("endpoint down")
 
     monkeypatch.setattr(api.Client, "upload", _boom)
