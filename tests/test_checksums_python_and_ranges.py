@@ -130,8 +130,9 @@ def test_pipfile_lock_and_requirements_with_hashes(tmp_path: Path) -> None:
     assert "2 component(s) with a checksum per file" in out
 
 
-def test_the_output_names_lockfiles_whose_checksums_are_not_taken_over(
-        tmp_path: Path) -> None:
+def test_a_cargo_lock_checksum_is_taken_over(tmp_path: Path) -> None:
+    """Up to #417 the run said "Checksums that Cargo.lock state(s) are not taken
+    over"; now the checksum is in the bill."""
     proj = tmp_path / "p"
     proj.mkdir()
     (proj / "Cargo.lock").write_text(
@@ -139,9 +140,9 @@ def test_the_output_names_lockfiles_whose_checksums_are_not_taken_over(
         'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
         f'checksum = "{_sha("serde")}"\n', encoding="utf-8")
     _, out = _bill(proj)
-    assert "Not in the bill: 1 of 1 component(s) without a licence, 1 without a checksum." \
+    assert "Not in the bill: 1 of 1 component(s) without a licence, 0 without a checksum." \
         in out
-    assert "Checksums that Cargo.lock state(s) are not taken over by this collector." in out
+    assert "taken over" not in out
 
 
 def test_a_range_is_no_version(tmp_path: Path) -> None:

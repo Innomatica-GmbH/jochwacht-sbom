@@ -130,8 +130,11 @@ scanned folder: var/run"). A file or folder you may not read is named as not
 read; the run goes on.
 
 **What the project states.** Licence and checksum come from the lockfile
-where it states them (npm: `license`, `integrity` as SHA-512), never looked
-up. The root of the bill is the project your `package.json` names, with its
+where it states them (npm, yarn v1 and pnpm: `integrity`; Cargo.lock:
+`checksum` as SHA-256; Python lockfiles; composer.lock), never looked up.
+go.sum's `h1:` is the Go directory hash, no checksum of a file: it stands as
+the property `jochwacht:go-h1`. Yarn Berry's `checksum` hashes yarn's own
+cache archive, not the published package, and is not taken over. The root of the bill is the project your `package.json` names, with its
 version and licence, not the folder. The bill holds no dependency graph; the
 run says so, and says how many components lack a licence or a checksum.
 

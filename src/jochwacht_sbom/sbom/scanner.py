@@ -1253,11 +1253,16 @@ def scan_cargo_lock(path: Path) -> list[Dependency]:
         version = pkg.get("version", "")
         # Skip local workspace crates (no source field)
         if name and version and "source" in pkg:
+            # #417: "checksum" is the SHA-256 of the .crate file crates.io
+            # serves; a git source states none, and none is made up
+            checksum = pkg.get("checksum")
             deps.append(Dependency(
                 name=name,
                 version=version,
                 ecosystem="cargo",
                 purl=_make_purl("cargo", name, version),
+                hashes=({"SHA-256": checksum.lower()} if isinstance(checksum, str)
+                        and re.fullmatch(r"[0-9a-fA-F]{64}", checksum) else {}),
             ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -1526,6 +1531,8 @@ def scan_package_lock_json(path: Path) -> list[Dependency]:
 
 _YARN_ENTRY = re.compile(r'^"?(@?[^@\s"][^"]*?)@')
 _YARN_VERSION = re.compile(r'^\s+version\s+"(.+)"')
+#: Yarn Classic: ``  integrity sha512-<base64>`` (#417).
+_YARN_INTEGRITY = re.compile(r'^\s+integrity\s+"?([^"\s]+)"?\s*$')
 #: Yarn Berry (v2+, ``__metadata: version: N``) writes ``version: 4.4.0`` —
 #: a colon, no quotes. Without this line the reader saw NOTHING in a Berry
 #: lockfile: measured on streamlit's frontend (1,591 entries) the collector
@@ -1552,11 +1559,13 @@ def scan_yarn_lock(path: Path) -> list[Dependency]:
 
     current_name: str | None = None
     seen: set[str] = set()
+    last: Dependency | None = None      # the entry an integrity line belongs to
 
     for line in lines:
         if not line or line.startswith("#"):
             continue
         if not line.startswith(" "):
+            last = None
             # Entry header: classic "name@range, name@range:" (quoted or
             # bare), berry "name@npm:range": — or __metadata / a local
             # workspace entry, which name nothing third-party.
@@ -1566,6 +1575,14 @@ def scan_yarn_lock(path: Path) -> list[Dependency]:
             else:
                 current_name = entry_match.group(1)
             continue
+        # #417: Yarn Classic states the npm integrity of the tarball. Berry's
+        # "checksum:" is the hash of yarn's own cache archive, not of the
+        # package (measured: @11ty/gray-matter 1.0.0, Berry e3767a3c…, npm
+        # sha512 ee624997…) and is not taken over.
+        integrity = _YARN_INTEGRITY.match(line)
+        if integrity and last is not None and not last.hashes:
+            last.hashes = sri_hashes(integrity.group(1))
+            continue
         # Version line under current entry (classic or berry spelling)
         version_match = _YARN_VERSION.match(line) or _YARN_VERSION_BERRY.match(line)
         if version_match and current_name:
@@ -1573,12 +1590,13 @@ def scan_yarn_lock(path: Path) -> list[Dependency]:
             key = f"{current_name}@{version}"
             if key not in seen:
                 seen.add(key)
-                deps.append(Dependency(
+                last = Dependency(
                     name=current_name,
                     version=version,
                     ecosystem="npm",
                     purl=_make_purl("npm", current_name, version),
-                ))
+                )
+                deps.append(last)
             current_name = None
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -1620,7 +1638,7 @@ def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
             found = data.get("packages")
             if isinstance(found, dict):
                 packages.update(found)
-    for key in packages:
+    for key, entry in packages.items():
         # v9 format: "name@version" (e.g. "lodash@4.17.21")
         # v6 format: "/name/version" (e.g. "/lodash/4.17.21")
         if key.startswith("/"):
@@ -1646,11 +1664,16 @@ def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
         # Skip workspace/local packages (file: protocol, link: protocol)
         if version.startswith(("file:", "link:")):
             continue
+        # #417: resolution.integrity is the npm integrity of the tarball; a
+        # git or tarball resolution without it gets none
+        resolution = entry.get("resolution") if isinstance(entry, dict) else None
         deps.append(Dependency(
             name=name,
             version=version,
             ecosystem="npm",
             purl=_make_purl("npm", name, version),
+            hashes=sri_hashes(resolution.get("integrity")
+                              if isinstance(resolution, dict) else None),
         ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
@@ -1908,6 +1931,42 @@ def scan_vendor_modules(directory: Path) -> list[Dependency] | None:
     return deps
 
 
+#: The property a Go module's ``h1:`` from go.sum is written to (#417,
+#: coordination 04.12.2026): the Go directory hash (SHA-256 over the module
+#: tree, base64), no checksum of a file — never in CycloneDX ``hashes``.
+GO_H1_PROPERTY = "go-h1"
+_GO_H1 = re.compile(r"h1:[A-Za-z0-9+/]{43}=")
+
+
+def go_sum_h1(path: Path) -> dict[tuple[str, str], str]:
+    """``(module, version without v) -> "h1:…"`` of the module lines of a
+    go.sum; a ``/go.mod`` line is the hash of the go.mod alone, never taken."""
+    out: dict[tuple[str, str], str] = {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return out
+    for line in lines:
+        parts = line.split()
+        if (len(parts) == 3 and not parts[1].endswith("/go.mod")
+                and _GO_H1.fullmatch(parts[2])):
+            out.setdefault((parts[0], _go_version(parts[1])), parts[2])
+    return out
+
+
+def _with_go_h1(deps: list[Dependency], go_sum: Path) -> list[Dependency]:
+    """Each Go module the go.sum beside it hashes carries its ``h1:`` as the
+    property ``jochwacht:go-h1`` (#417); the standard library has none."""
+    if not tree.is_file(go_sum):
+        return deps
+    h1 = go_sum_h1(go_sum)
+    for dep in deps:
+        found = h1.get((dep.name, dep.version)) if dep.ecosystem == "golang" else None
+        if found:
+            dep.properties[GO_H1_PROPERTY] = found
+    return deps
+
+
 def scan_go_sum_orphan(path: Path) -> list[Dependency]:
     """A go.sum without go.mod beside it (with go.mod the go.mod reader runs).
     Only lines with a module hash (never the ``/go.mod``-only lines), one
@@ -1925,7 +1984,7 @@ def scan_go_sum_orphan(path: Path) -> list[Dependency]:
         dep.versions_unresolved = True
         dep.properties["version-unresolved"] = "go.sum without go.mod"
         deps.append(dep)
-    return deps
+    return _with_go_h1(deps, path)
 
 
 def _go_semver_key(version: str) -> tuple[tuple[int, ...], int, str]:
@@ -2220,7 +2279,7 @@ def scan_go(path: Path) -> list[Dependency]:
         if resolved is None and stdlib.versions_unresolved:
             stdlib.versions_unresolved_why = _go_failure[0] if _go_failure else ""
         deps.append(stdlib)
-    return deps
+    return _with_go_h1(deps, directory / "go.sum")
 
 
 def scan_alire_lock(path: Path) -> list[Dependency]:
