@@ -555,6 +555,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             "[yellow]Not followed, a link out of the scanned folder:[/yellow] "
             + ", ".join(fg(n) for n in stats.links_outside), soft_wrap=True)
+    if stats.requirements_read:
+        # #300 (coordination 04.12.2026): every requirements file read is
+        # named with its number, so nobody is surprised by what ships.
+        console.print(
+            f"[dim]pip requirements files read ({len(stats.requirements_read)}): "
+            + ", ".join(fg(n) for n in stats.requirements_read)
+            + ". Leave one out with a line in .jochwachtignore.[/dim]", soft_wrap=True)
     if stats.not_understood_files:
         # #300: the last line of the run, so it is not lost in the middle
         # ("Failed to parse …" stood between other lines, then "Wrote …").

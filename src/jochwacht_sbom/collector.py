@@ -311,6 +311,19 @@ def _build_part(entry: Path) -> str:
     return ""
 
 
+def _requirements_read(root: Path) -> list[str]:
+    """#300: each pip requirements file read, relative, with its number."""
+    out: list[str] = []
+    for where, count, dev in tree.requirements_files():
+        try:
+            shown = where.resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            shown = where.name
+        role = ", development material: excluded" if dev else ""
+        out.append(strip_control_chars(f"{shown} ({count}{role})"))
+    return out
+
+
 def _not_understood_files(root: Path) -> list[str]:
     """#300: the files no reader understood, relative to the scanned folder,
     each with its reason; control characters removed (a file's text)."""
@@ -943,6 +956,7 @@ def collect_components(
         oversized_files=file_limit.skipped_names(),
         unreadable_files=tree.unreadable_names(),
         not_understood_files=_not_understood_files(path),
+        requirements_read=_requirements_read(path),
         links_outside=tree.links_outside(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,
