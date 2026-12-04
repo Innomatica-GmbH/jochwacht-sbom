@@ -87,8 +87,9 @@ def test_a_reader_closing_the_output_early_is_said_and_no_defect(tmp_path: Path)
         os.close(write_end)
     err = _flat(res.stderr)
     assert res.returncode == 1, err
-    assert ("the SBOM of --dry-run could not be written to the standard output (Broken "
-            "pipe): its reader closed it early") in err
+    # the reason in the system's words: "Broken pipe" on Linux, other on Windows
+    assert "the SBOM of --dry-run could not be written to the standard output (" in err
+    assert "its reader closed it early (a pipe into head?) or the device is full" in err
     assert "defect" not in err and "Exception ignored" not in err
     assert not (app / "jochwacht-sbom-diagnosis.json").exists()
 
