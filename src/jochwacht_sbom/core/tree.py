@@ -1,0 +1,117 @@
+"""The rules of every walk through the scanned folder (#327).
+
+The tool reads only the folder it is given. kunde4 (03.12.2026): a link in
+the project to a folder outside it brought a foreign CMakeCache.txt into the
+bill (OpenSSL 1.0.1 as required), and an unpacked Debian rootfs with
+``var/run -> /run`` ended in "internal error (PermissionError)", because
+``Path.is_dir()`` raises on a folder the user may not enter.
+
+- :func:`inside`: the entry, links resolved, lies in the root.
+- :func:`entries`: the sorted entries of a folder; a folder that cannot be
+  listed is noted as not read, never a crash.
+- :func:`is_dir` / :func:`is_file`: without an exception.
+- :func:`note_unreadable` / :func:`unreadable_names`: what could not be read,
+  for the closing output (names only, never paths).
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from jochwacht_sbom.core.log import get_logger
+
+logger = get_logger(__name__)
+
+
+def inside(entry: Path, root: Path) -> bool:
+    """Whether *entry*, links resolved, is *root* or lies below it. *root*
+    is resolved here too, so a relative root works."""
+    try:
+        return entry.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):     # RuntimeError: a link loop (3.11)
+        return False
+
+
+def is_dir(entry: Path) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def is_file(entry: Path) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:
+        return False
+
+
+#: Resolved path → name of what a walk or a reader could not read.
+_UNREADABLE: dict[str, str] = {}
+
+
+def note_unreadable(path: Path) -> None:
+    """Record *path* as not read (no permission); named once per run."""
+    try:
+        key = str(path.resolve())
+    except (OSError, RuntimeError):
+        key = str(path)
+    if key not in _UNREADABLE:
+        _UNREADABLE[key] = path.name or str(path)
+        logger.warning("Not read (no permission): %s", path)
+
+
+def reset_unreadable() -> None:
+    _UNREADABLE.clear()
+    _LINKS_OUT.clear()
+
+
+#: Links in the scanned folder that lead out of it, relative, not followed.
+_LINKS_OUT: set[str] = set()
+
+
+def note_link_outside(relative: str) -> None:
+    """Record a link out of the scanned folder (relative to it) as not followed."""
+    if relative not in _LINKS_OUT:
+        _LINKS_OUT.add(relative)
+        logger.info("Not followed (link out of the scanned folder): %s", relative)
+
+
+def links_outside() -> list[str]:
+    return sorted(_LINKS_OUT)
+
+
+def unreadable_names() -> list[str]:
+    """Names (never paths) of what could not be read, sorted, each once."""
+    return sorted(set(_UNREADABLE.values()))
+
+
+def entries(folder: Path) -> list[Path]:
+    """The entries of *folder*, sorted; [] when it cannot be listed (a folder
+    without permission is noted as not read)."""
+    try:
+        return sorted(folder.iterdir())
+    except PermissionError:
+        note_unreadable(folder)
+        return []
+    except OSError:
+        return []
+
+
+def enterable(folder: Path) -> bool:
+    """Whether the user may list *folder* and reach what is in it; a folder
+    without permission is noted as not read (#327: a run on an unpacked
+    rootfs ended in PermissionError)."""
+    if os.access(folder, os.R_OK | os.X_OK):
+        return True
+    note_unreadable(folder)
+    return False
+
+
+def readable(file: Path) -> bool:
+    """Whether the user may read *file*; noted as not read when not."""
+    if os.access(file, os.R_OK):
+        return True
+    note_unreadable(file)
+    return False

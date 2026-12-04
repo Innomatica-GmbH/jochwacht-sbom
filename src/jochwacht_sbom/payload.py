@@ -115,6 +115,12 @@ class CheckStats(BaseModel):
     #: File NAMES skipped for their size (over core.file_limit),
     #: each once. Local only: shown to the customer, never sent.
     oversized_files: list[str] = Field(default_factory=list, exclude=True)
+    #: NAMES of files and folders the user may not read (#327), each once.
+    #: Local only: shown to the customer, never sent.
+    unreadable_files: list[str] = Field(default_factory=list, exclude=True)
+    #: Links in the scanned folder that lead out of it, not followed (#327).
+    #: Relative paths inside the customer's own folder; local only, never sent.
+    links_outside: list[str] = Field(default_factory=list, exclude=True)
     #: In-tree Buildroot source folders (relative, "." = the scanned folder)
     #: the generic scanners did not read: Buildroot's own tooling is not the
     #: product, its build says what is. Local only: shown, never sent.

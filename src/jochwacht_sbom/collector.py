@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from jochwacht_sbom.analyzer.normalize import normalize_dep_name
 from jochwacht_sbom.analyzer.pipeline import run_pipeline
 from jochwacht_sbom.analyzer.scanner import _apply_cmake_conditions, collect_build_files
+from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.exceptions import CheckCollectionError
 from jochwacht_sbom.diagnosis import record_failure
 from jochwacht_sbom.payload import CheckComponent, CheckStats
@@ -314,21 +315,22 @@ def _build_links_outside(path: Path, *, max_depth: int) -> list[str]:
     def walk(current: Path, depth: int) -> None:
         if depth > max_depth:
             return
-        try:
-            entries = sorted(current.iterdir())
-        except OSError:
-            return
-        for entry in entries:
+        for entry in tree.entries(current):
             if entry.name.startswith(".") or entry.name in ("sources", "host-sources"):
                 continue
             if entry.is_symlink():
-                kind = _build_part(entry) if entry.is_dir() else ""
+                # Only what the link names, never its content: a stat of the
+                # target's build marker, and no error ends the run (#327).
+                try:
+                    kind = _build_part(entry) if tree.is_dir(entry) else ""
+                except OSError:
+                    kind = ""
                 if kind and not _below_any(entry, (root,)):
                     rel = entry.relative_to(path).as_posix()
                     found.append(f"{kind} build part {rel} points outside the scanned "
                                  "folder; not read")
                 continue
-            if entry.is_dir() and entry.name != "legal-info":
+            if tree.is_dir(entry) and entry.name != "legal-info":
                 walk(entry, depth + 1)
 
     walk(path, 0)
@@ -494,6 +496,7 @@ def collect_components(
     from jochwacht_sbom.core import file_limit
 
     file_limit.reset_skipped()           # this run's oversized files, each once
+    tree.reset_unreadable()              # and those without permission (#327)
 
     # Path 1: lockfiles / manifests — these win on conflict (they carry
     # pinned versions), so they are inserted first. Manifest-constraint
@@ -870,6 +873,8 @@ def collect_components(
         go_notes=[strip_control_chars(n) for n in go_notes],
         go_tool_missing=go_tool_missing,
         oversized_files=file_limit.skipped_names(),
+        unreadable_files=tree.unreadable_names(),
+        links_outside=tree.links_outside(),
         # One build that names its product: that is the product (as the suite
         # writes it); of several builds, none is "the" product.
         build_product=(
