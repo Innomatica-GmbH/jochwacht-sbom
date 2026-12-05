@@ -263,7 +263,15 @@ def parse(content: str) -> list[str]:
 # FetchContent_Declare with version (GIT_TAG or the archive in URL)
 # ---------------------------------------------------------------------------
 
-_FETCH_START = re.compile(r"\bFetchContent_Declare\s*\(", re.IGNORECASE)
+#: The calls that name code a build downloads (#474: Populate and
+#: ExternalProject_Add were not read, or only their literal name).
+_FETCH_START = re.compile(
+    r"\b(FetchContent_Declare|FetchContent_Populate|ExternalProject_Add)\s*\(",
+    re.IGNORECASE)
+#: Arguments that say where the code comes from; a call without one (the
+#: short FetchContent_Populate(name) after a declaration, an ExternalProject
+#: of the project's own SOURCE_DIR) downloads nothing.
+_FETCH_SOURCES = ("GIT_REPOSITORY", "URL", "SVN_REPOSITORY", "HG_REPOSITORY")
 _ARCHIVE_EXT = re.compile(r"\.(tar\.gz|tar\.xz|tar\.bz2|tar\.zst|tgz|txz|tbz2|zip|tar)\Z",
                           re.IGNORECASE)
 #: The version at the end of an archive name: "v1.7.17", "zlib-1.3.1",
@@ -275,15 +283,19 @@ _ARCHIVE_VERSION = re.compile(
 
 
 class FetchDeclaration:
-    """One ``FetchContent_Declare``: name, version (or ""), and what stood
-    instead of a version (``branch:<name>`` for a GIT_TAG that is a branch)."""
+    """One call that downloads code (``FetchContent_Declare``,
+    ``FetchContent_Populate``, ``ExternalProject_Add``): name, version (or
+    ""), what stood instead of a version (``branch:<name>`` for a GIT_TAG
+    that is a branch), and the command."""
 
-    __slots__ = ("declared_range", "name", "version")
+    __slots__ = ("command", "declared_range", "name", "version")
 
-    def __init__(self, name: str, version: str = "", declared_range: str = "") -> None:
+    def __init__(self, name: str, version: str = "", declared_range: str = "",
+                 command: str = "FetchContent_Declare") -> None:
         self.name = name
         self.version = version
         self.declared_range = declared_range
+        self.command = command
 
     def __repr__(self) -> str:
         return f"FetchDeclaration({self.name!r}, {self.version!r}, {self.declared_range!r})"
@@ -321,17 +333,39 @@ def _version_from_url(url: str) -> str:
     return m.group(1) if m else ""
 
 
+def _source_name(source: str) -> str:
+    """The name a repository or archive URL gives: its last part without
+    ``.git``, an archive without its extension and version."""
+    last = source.split("?", 1)[0].split("#", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    last = last.removesuffix(".git")
+    stem = _ARCHIVE_EXT.sub("", last)
+    if stem != last:
+        version = _version_from_url(source)
+        if version:
+            stem = re.sub(rf"[-_]?v?{re.escape(version)}\Z", "", stem) or stem
+    return stem
+
+
+def _without_v(version: str) -> str:
+    """A tag "v1.14.0" names the version 1.14.0, as composer's (#372)."""
+    return version[1:] if re.match(r"v\d", version) else version
+
+
 def fetch_content_declarations(content: str) -> list[FetchDeclaration]:
-    """Every ``FetchContent_Declare(name …)`` in *content*, each read only
-    up to its own closing parenthesis. The version is the ``GIT_TAG`` when
-    it pins (a tag or commit), else the version in the ``URL`` archive name;
-    a branch in ``GIT_TAG`` gives no version and ``branch:<name>``. An
-    unexpanded ``${…}`` is no version."""
+    """Every call in *content* that downloads code — ``FetchContent_Declare``,
+    ``FetchContent_Populate`` and ``ExternalProject_Add`` with a repository or
+    URL — each read only up to its own closing parenthesis. The version is the
+    ``GIT_TAG`` when it pins (a tag or commit; a leading "v" dropped), else
+    the version in the ``URL`` archive name; a branch in ``GIT_TAG`` gives no
+    version and ``branch:<name>``. An unexpanded ``${…}`` is no version. A
+    name that is a variable is the value a ``set()`` of the same file gives
+    it, else the name of the repository or archive (#474)."""
     from jochwacht_sbom.core.revisions import is_pinned_revision
     from jochwacht_sbom.sbom.project_identity import cmake_code
 
     # Comments go first: a commented-out declaration is no component.
     content = cmake_code(content, keep_strings=True)
+    variables: dict[str, list[str]] | None = None
     out: list[FetchDeclaration] = []
     for m in _FETCH_START.finditer(content):
         block = _block(content, m.end())
@@ -342,28 +376,42 @@ def fetch_content_declarations(content: str) -> list[FetchDeclaration]:
             from jochwacht_sbom.core.log import get_logger
 
             get_logger(__name__).warning(
-                "FetchContent_Declare(%s …) has no closing parenthesis within %d "
+                "%s(%s …) has no closing parenthesis within %d "
                 "characters; the declarations after it are not read",
-                head[0] if head else "?", _MAX_BLOCK)
+                m.group(1), head[0] if head else "?", _MAX_BLOCK)
             break
         args = [a.strip('"') for a in block.split()]
-        if not args or not re.fullmatch(r"[A-Za-z0-9_.+-]+", args[0]):
+        if not args:
             continue
-        name = args[0]
         opts: dict[str, str] = {}
         for key, value in zip(args[1:], args[2:], strict=False):
-            if key.upper() in ("GIT_TAG", "URL") and key.upper() not in opts:
+            if key.upper() in ("GIT_TAG", *_FETCH_SOURCES) and key.upper() not in opts:
                 opts[key.upper()] = value
+        source = next((opts[k] for k in _FETCH_SOURCES if k in opts), "")
+        command = next(c for c in ("FetchContent_Declare", "FetchContent_Populate",
+                                   "ExternalProject_Add") if c.lower() == m.group(1).lower())
+        if command != "FetchContent_Declare" and not source and "GIT_TAG" not in opts:
+            continue  # downloads nothing
+        name = args[0]
+        ref = re.fullmatch(r"\$\{(\w+)\}", name)
+        if ref:
+            if variables is None:
+                variables = _variables(content)
+            values = variables.get(ref.group(1), [])
+            name = values[0] if len(values) == 1 else (
+                _source_name(source) if source and "${" not in source else "")
+        if not name or not re.fullmatch(CMAKE_NAME, name):
+            continue
         tag = opts.get("GIT_TAG", "")
         version, declared = "", ""
         if tag and "${" not in tag:
             if is_pinned_revision(tag):
-                version = tag
+                version = _without_v(tag)
             else:
                 declared = f"branch:{tag}"
         if not version and not declared and "URL" in opts and "${" not in opts["URL"]:
             version = _version_from_url(opts["URL"])
-        out.append(FetchDeclaration(name, version, declared))
+        out.append(FetchDeclaration(name, version, declared, command))
     return out
 
 

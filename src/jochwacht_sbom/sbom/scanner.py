@@ -1114,6 +1114,29 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
     return deps
 
 
+def _fetches(content: str) -> list[Dependency]:
+    """FetchContent_Declare/_Populate and ExternalProject_Add that download
+    (shared reader, #474) as components."""
+    from jochwacht_sbom.analyzer.parsers.cmake import fetch_content_declarations
+
+    return [Dependency(
+        name=decl.name,
+        version=decl.version,
+        ecosystem="cmake",
+        purl=_make_purl("cmake", decl.name, decl.version),
+        declared_range=decl.declared_range,
+    ) for decl in fetch_content_declarations(content)]
+
+
+def scan_cmake_fetches(path: Path) -> list[Dependency]:
+    """The fetches of a ``*.cmake`` module (#474)."""
+    try:
+        return _fetches(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        logger.warning("Failed to read %s: %s", path, exc)
+        return []
+
+
 def scan_cmake(
     path: Path, *, cmake_ctx: CMakeContext | None = None,
 ) -> list[Dependency]:
@@ -1135,16 +1158,7 @@ def scan_cmake(
 
     # Each declaration read up to its own ")" (shared reader, as in the
     # suite): version from GIT_TAG or the URL archive; a branch is none.
-    from jochwacht_sbom.analyzer.parsers.cmake import fetch_content_declarations
-
-    for decl in fetch_content_declarations(content):
-        deps.append(Dependency(
-            name=decl.name,
-            version=decl.version,
-            ecosystem="cmake",
-            purl=_make_purl("cmake", decl.name, decl.version),
-            declared_range=decl.declared_range,
-        ))
+    deps.extend(_fetches(content))
 
     ctx = cmake_ctx if cmake_ctx is not None else build_cmake_context(path.parent)
     from jochwacht_sbom.sbom.classify import is_build_tool
@@ -3010,6 +3024,16 @@ def scan_directory(
                 all_deps.extend(_read_with(
                     scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
                 ))
+    # #474: a *.cmake module fetches too (pico-sdk tools/Findpicotool.cmake:
+    # FetchContent_Populate); only its fetches are read, its find_package
+    # calls are a Find module's searches, not the project's dependencies.
+    for module in sorted(path.glob("*.cmake")):
+        if module.is_file() and _readable(module, tree_root) \
+                and not _file_ignored(module, tree_root, ignore_patterns):
+            found = _read_with("cmake", module.name, scan_cmake_fetches, module)
+            if found and read_files is not None:
+                read_files.append(module)
+            all_deps.extend(found)
     # An unpacked Debian or Alpine image (#370): its package database.
     all_deps.extend(_image_packages(path, read_files))
     # pip requirements files besides requirements.txt (#300, coordination
@@ -3253,6 +3277,11 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
             unique.append(dep)
             continue
         kept.aliases.extend(dep.aliases)
+        if kept.source_kind == "manifest" and not dep.source_kind \
+                and not kept.declared_range:
+            # #474: what a build fetches (picotool from git, branch develop)
+            # says more than a find_package search for the same name
+            kept.source_kind, kept.declared_range = "", dep.declared_range
         if not kept.license and dep.license:          # #319: a copy that states it
             kept.license, kept.license_origin = dep.license, dep.license_origin
         if not kept.hashes and dep.hashes and "hash-file" in dep.properties:

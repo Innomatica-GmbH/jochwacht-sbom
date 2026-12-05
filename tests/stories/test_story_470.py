@@ -32,7 +32,7 @@ def _embedded_line(output: str) -> str:
 
 
 @pytest.mark.story(470)
-def test_the_submodules_and_fetches_of_pico_sdk(tmp_path: Path, bill: Any) -> None:
+def test_the_submodules_of_pico_sdk(tmp_path: Path, bill: Any) -> None:
     b = bill(_copy("pico_sdk_2.1.1", tmp_path / "pico-sdk"))
     assert _embedded_line(b.output) == INCOMPLETE + "; ".join([
         "submodule lib/tinyusb (pinned commit unknown)",
@@ -40,13 +40,7 @@ def test_the_submodules_and_fetches_of_pico_sdk(tmp_path: Path, bill: Any) -> No
         "submodule lib/lwip (pinned commit unknown)",
         "submodule lib/mbedtls (pinned commit unknown)",
         "submodule lib/btstack (pinned commit unknown)",
-        "CMake ExternalProject_Add doc-pico-examples in docs/CMakeLists.txt (not read)",
-        # both branches of its if() fetch the same: named once
-        "CMake FetchContent_Populate pico_sdk in external/pico_sdk_import.cmake (not read)",
-        "CMake FetchContent_Populate picotool in tools/Findpicotool.cmake (not read)",
     ]) + HINT
-    # pioasm's ExternalProject_Add builds the SDK's own source: no fetch
-    assert "pioasm" not in _embedded_line(b.output)
 
 
 @pytest.mark.story(470)
