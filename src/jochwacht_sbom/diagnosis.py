@@ -39,6 +39,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import platform
+import re
 import tempfile
 import traceback
 from dataclasses import asdict, dataclass, field
@@ -114,6 +115,19 @@ UNSUPPORTED_MARKERS: dict[str, tuple[str, ...]] = {
     "yocto-layer": ("*.bb", "*.bbappend", "layer.conf"),
     "buildroot-external": ("external.desc", "external.mk"),
 }
+
+#: Build systems whose marker file has a common name (#521): the label
+#: counts a file of that name only when every pattern is in it. An OpenWrt
+#: package is a Makefile that includes package.mk and calls BuildPackage or
+#: KernelPackage (routing 11 of 11, telephony 39 of 40; the 40th is a kernel
+#: module's own Makefile).
+CONTENT_MARKERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "openwrt-package": ("Makefile", (r"include\s+\$\(INCLUDE_DIR\)/package\.mk",
+                                     r"\$\(call\s+(?:Build|Kernel)Package\b")),
+}
+
+#: A marker file larger than this is no package description; not read.
+_CONTENT_MARKER_MAX = 512 * 1024
 
 _PKG_ROOT = Path(__file__).resolve().parent
 
@@ -283,9 +297,15 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5,
     patterns = load_ignore_patterns(path)
     counts: dict[str, int] = {}
 
-    def _label(name: str) -> str | None:
+    def _label(entry: Path) -> str | None:
+        name = entry.name
         for label, globs in (UNSUPPORTED_MARKERS if markers is None else markers).items():
             if any(fnmatch.fnmatchcase(name, g) for g in globs):
+                return label
+        if markers is not None:
+            return None
+        for label, (glob, needed) in CONTENT_MARKERS.items():
+            if fnmatch.fnmatchcase(name, glob) and _holds_all(entry, needed):
                 return label
         return None
 
@@ -308,7 +328,7 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5,
             if not tree.inside(entry, top):
                 continue
             name = entry.name
-            label = _label(name)
+            label = _label(entry)
             if label is not None:
                 counts[label] = counts.get(label, 0) + 1
             if not tree.is_dir(entry) or depth >= max_depth:
@@ -325,6 +345,17 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5,
 
     _walk(path, 0)
     return counts
+
+
+def _holds_all(path: Path, patterns: tuple[str, ...]) -> bool:
+    """Whether the file *path* holds every pattern (#521)."""
+    try:
+        if not path.is_file() or path.stat().st_size > _CONTENT_MARKER_MAX:
+            return False
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return all(re.search(p, text) for p in patterns)
 
 
 def format_markers(markers: dict[str, int]) -> str:

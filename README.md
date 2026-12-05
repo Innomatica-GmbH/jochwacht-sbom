@@ -441,7 +441,8 @@ runs a fabricated crash against canary data to prove nothing gets through.
 
 A build system the tool does not read yet is **not** a defect: if nothing
 readable is found but markers of a known-but-unread build system are
-(Bazel, SCons, Keil, IAR, PlatformIO, Swift PM, Composer, …), the run keeps
+(Bazel, SCons, Keil, IAR, Swift PM, Yocto layers, OpenWrt packages —
+a Makefile that includes `package.mk` and calls `BuildPackage` —, …), the run keeps
 exit code 2, names the markers by label and count (`bazel (2), keil (1)`),
 and writes the same file with `"kind": "unsupported_build"` — labels and
 counts only, no file names. Next to a build system it does read, an unread

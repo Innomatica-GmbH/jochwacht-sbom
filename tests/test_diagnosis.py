@@ -347,6 +347,21 @@ class TestUnsupportedBuild:
         (proj / "app.ioc").write_text("", encoding="utf-8")
         assert diagnosis.find_unsupported_markers(proj) == {"stm32cubemx": 1}
 
+    def test_an_openwrt_package_is_told_by_its_content(self, tmp_path: Path) -> None:
+        # #521: every Makefile is read as Make; one that includes package.mk
+        # and calls BuildPackage is an OpenWrt package, which is not read
+        pkg = tmp_path / "net" / "foo"
+        pkg.mkdir(parents=True)
+        (pkg / "Makefile").write_text(
+            "include $(TOPDIR)/rules.mk\nPKG_NAME:=foo\nPKG_VERSION:=1.0\n"
+            "include $(INCLUDE_DIR)/package.mk\n"
+            "$(eval $(call BuildPackage,foo))\n", encoding="utf-8")
+        (tmp_path / "Makefile").write_text("all:\n\tcc -o a a.c\n", encoding="utf-8")
+        half = tmp_path / "half"
+        half.mkdir()
+        (half / "Makefile").write_text("include $(INCLUDE_DIR)/package.mk\n", encoding="utf-8")
+        assert diagnosis.find_unsupported_markers(tmp_path) == {"openwrt-package": 1}
+
     def test_every_marker_is_unread_by_the_scanner_tables(self) -> None:
         # A label in UNSUPPORTED_MARKERS must not name a file the tool reads
         # — otherwise "no reader yet" would be a lie.
