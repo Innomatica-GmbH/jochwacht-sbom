@@ -263,13 +263,6 @@ def write_report(report: dict[str, object], *, near: Path) -> Path:
         return Path(name)
 
 
-#: Files a reader exists for that runs only with --with-tools and the
-#: package manager installed (#492): without it they are read by nothing.
-TOOL_ONLY_MARKERS: dict[str, tuple[str, ...]] = {
-    "conanfile.py": ("conanfile.py",),
-}
-
-
 def find_unsupported_markers(path: Path, *, max_depth: int = 5,
                              markers: dict[str, tuple[str, ...]] | None = None,
                              ) -> dict[str, int]:
