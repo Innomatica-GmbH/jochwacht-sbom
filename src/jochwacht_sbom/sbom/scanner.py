@@ -3784,6 +3784,9 @@ _TEST_SCOPE_DIRS = frozenset({
     # Jest's __tests__, Conan's test_package (exactly: no test_* family) and
     # playground as example material (vite)
     "doc", "dev-docs", "website", "__tests__", "test_package", "playground",
+    # #512: cargo-fuzz's fuzz/ (ripgrep: libfuzzer-sys, arbitrary …) as test
+    # material; exactly that name (okhttp's fuzzing/ is not in the rule)
+    "fuzz",
 })
 
 

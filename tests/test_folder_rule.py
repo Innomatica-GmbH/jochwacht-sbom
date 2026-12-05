@@ -15,6 +15,7 @@ NAMES = {
     "tests", "test", "test-apps", "examples", "example", "minimal-examples",
     "fixtures", "samples", "benchmarks", "docs", "contrib",
     "doc", "dev-docs", "website", "__tests__", "test_package", "playground",  # #499
+    "fuzz",                                                                    # #512
 }
 
 
@@ -28,7 +29,8 @@ def test_material(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["test_utils", "test_helpers", "src", "packages",
-                                  "documentation-tools", "web", "playgrounds", "lib"])
+                                  "documentation-tools", "web", "playgrounds", "lib",
+                                  "fuzzing", "fuzzer"])
 def test_no_material(name: str) -> None:
     # #499: exactly test_package, no test_* family; whole names only
     assert not is_test_material_part(name)
