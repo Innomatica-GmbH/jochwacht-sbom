@@ -323,7 +323,21 @@ def _pio_entry(entry: str) -> Dependency | None:
     full, _, spec = entry.partition("@")
     if not full.strip():
         return None
+    # #527 (d): PlatformIO 6 writes owner/type/name (lewisxhe/library/XPowersLib);
+    # the package is owner/name
+    full = _PIO_TYPED.sub(r"\1/", full.strip())
     return _registry("platformio", full, spec)
+
+
+_PIO_TYPED = re.compile(r"^([^/\s]+)/(?:library|platform|tool)/(?=[^/]+$)")
+
+
+def _bare_registry(entry: str) -> bool:
+    """#527: a lib_deps registry entry without its owner (``Servo``)."""
+    entry = entry.strip()
+    if not entry or entry.startswith(("#", ";", "git@")) or "://" in entry or "${" in entry:
+        return False
+    return "/" not in entry.partition("@")[0]
 
 
 def _pio_parser(path: Path) -> configparser.ConfigParser | None:
@@ -517,12 +531,15 @@ PIO_NO_BOARD_REASON = "platformio: used by no build environment"
 _FEATURE_LIBRARY = re.compile(r"@|=\s*https?://")
 
 
-def _pio_option(option: str, value: str) -> list[Dependency]:
-    """The entries of one lib_deps / platform / platform_packages value."""
+def _pio_option(option: str, value: str, bare: set[str] | None = None) -> list[Dependency]:
+    """The entries of one lib_deps / platform / platform_packages value;
+    *bare* collects the keys of registry libraries named without owner."""
     out: list[Dependency] = []
     for line in value.replace(",", "\n").splitlines():
         if option == "lib_deps":
             dep = _pio_entry(line)
+            if dep is not None and bare is not None and _bare_registry(line):
+                bare.add(dep.purl or dep.name)
         else:   # #522: the platform and its packages (frameworks, toolchains)
             dep = _pio_platform(line.split(" #")[0], package=option == "platform_packages")
         if dep is not None:
@@ -530,10 +547,75 @@ def _pio_option(option: str, value: str) -> list[Dependency]:
     return out
 
 
+#: #527 (c): a registry library named without owner, not resolved
+PIO_BARE_REASON = ("registry name without owner: PlatformIO takes a library of the "
+                   "framework of that name first, else a registry library")
+
+
+def _owner_from_piopm(project: Path, name: str, board: str) -> str:
+    """#527 (b): the owner the project's own install state names for *name*
+    in *board* (.pio/libdeps/<env>/<lib>/.piopm, as PlatformIO writes it);
+    "" without one. Marlin's LPC boards take the framework's Servo: no
+    .piopm, no owner."""
+    folder = project / ".pio" / "libdeps" / board.removeprefix("env:")
+    for meta in sorted(folder.glob("*/.piopm")) if folder.is_dir() else []:
+        try:
+            data = json.loads(meta.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        spec = data.get("spec") if isinstance(data, dict) else None
+        if (isinstance(spec, dict) and data.get("type") == "library"
+                and str(spec.get("name", "")).lower() == name.lower()
+                and isinstance(spec.get("owner"), str) and spec["owner"]):
+            return str(spec["owner"])
+    return ""
+
+
+def _bare_names(project: Path, out: list[Dependency], seen: dict[str, Dependency],
+                bare: set[str], built: dict[str, set[str]] | None) -> None:
+    """#527: a library named without owner is owner/name in the boards
+    whose install state says so (b), one entry with what names it so
+    already; in the other boards it stays, with the reason and the
+    owner/name of the project it may be (c). Never by name alone, never
+    from the network."""
+    reached: dict[str, set[str]] = built if built is not None else {}
+    for key in [k for k in bare if k in seen]:
+        dep = seen[key]
+        reach = reached.get(key, set())
+        by_owner: dict[str, set[str]] = {}
+        for board in sorted(reach):
+            owner = _owner_from_piopm(project, dep.name, board)
+            if owner:
+                by_owner.setdefault(owner, set()).add(board)
+        for owner, boards in by_owner.items():
+            purl = _purl(owner, dep.name, dep.version)
+            twin = next((d for d in seen.values() if d.purl == purl), None)
+            if twin is None:
+                twin = dep.model_copy(deep=True)
+                twin.purl = twin_key = purl
+                seen[twin_key] = twin
+                out.insert(out.index(dep) + 1, twin)
+            twin.properties["registry-owner-from"] = ".pio/libdeps (.piopm)"
+            twin.declared_range = twin.declared_range or dep.declared_range
+            reached[purl] = reached.get(purl, set()) | boards
+            reached[key] = reached[key] - boards
+        if by_owner and not reached.get(key):            # every board resolved
+            out.remove(dep)
+            del seen[key]
+            continue
+        maybe = sorted({d.purl.removeprefix("pkg:generic/").split("@")[0].replace("%20", " ")
+                        for d in seen.values() if d is not dep and d.name == dep.name
+                        and d.purl.startswith("pkg:generic/") and "/" in
+                        d.purl.removeprefix("pkg:generic/").split("@")[0]})
+        dep.properties["not-resolved-reason"] = PIO_BARE_REASON + (
+            f"; may be {', '.join(maybe)}" if maybe else "")
+
+
 def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
                     boards: set[str], seen: dict[str, Dependency],
                     sections_of: dict[str, set[str]], take: Any,
-                    option_of: dict[str, str], *, complete: bool) -> None:
+                    option_of: dict[str, str], *, complete: bool,
+                    out: list[Dependency], bare: set[str]) -> None:
     """#532: which board builds what, extends and ${…} followed as
     PlatformIO does. What all boards build stays; what some build is
     optional with one condition per board (#523); what none reaches is
@@ -550,7 +632,7 @@ def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
             except _UnresolvedError as exc:
                 unresolved.setdefault(option, []).append(str(exc))
                 continue
-            for dep in _pio_option(option, value):
+            for dep in _pio_option(option, value, bare):
                 key = dep.purl or dep.name
                 if key not in seen:
                     take(dep, board)
@@ -560,6 +642,7 @@ def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
         _not_understood(path, f"{option} of {len(why)} board(s) not resolved ({why[0]}"
                               f"{' …' if len(why) > 1 else ''}), their entries stay as "
                               f"declared")
+    _bare_names(path.parent, out, seen, bare, built)       # #527
     for key, dep in seen.items():
         if dep.scope == "excluded":
             continue
@@ -639,6 +722,7 @@ def read_platformio_ini(path: Path, root: Path | None = None) -> list[Dependency
     seen: dict[str, Dependency] = {}
     sections_of: dict[str, set[str]] = {}       # #523: where each one stands
     option_of: dict[str, str] = {}              # #532: lib_deps, platform …
+    bare: set[str] = set()                      # #527: registry names without owner
     boards: set[str] = set()
 
     def take(dep: Dependency | None, section: str) -> None:
@@ -666,7 +750,8 @@ def read_platformio_ini(path: Path, root: Path | None = None) -> list[Dependency
             if section.startswith("env:"):
                 boards.add(section)
             for option in _PIO_PER_BOARD:
-                for dep in _pio_option(option, config.get(section, option, fallback="")):
+                for dep in _pio_option(option, config.get(section, option, fallback=""),
+                                       bare):
                     take(dep, section)
                     option_of.setdefault(dep.purl or dep.name, option)
         # Marlin: [features] and custom_marlin.<OPTION> map an option of the
@@ -681,7 +766,9 @@ def read_platformio_ini(path: Path, root: Path | None = None) -> list[Dependency
                                     "picks per configuration, not read")
     if boards:
         _resolve_boards(path, configs, boards, seen, sections_of, take, option_of,
-                        complete=complete)
+                        complete=complete, out=out, bare=bare)
+    else:
+        _bare_names(path.parent, out, seen, bare, None)      # #527 (c)
     logger.info("Found %d libraries in %s", len(out), path)
     return out
 

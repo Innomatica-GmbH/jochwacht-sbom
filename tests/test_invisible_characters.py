@@ -35,6 +35,10 @@ EXCEPTIONS: dict[str, tuple[frozenset[str], str]] = {
         frozenset("\ufeff"),
         "a customer file as Visual Studio writes it: the UTF-8 byte order mark at the "
         "start is what the NuGet reader must cope with"),
+    "tests/fixtures/irremoteesp8266_1e2f0f3/LICENSE.txt": (
+        frozenset("\x0c"),
+        "the LGPL-2.1 text as the project ships it, copied unchanged (#537): its page "
+        "breaks are form feeds"),
 }
 
 

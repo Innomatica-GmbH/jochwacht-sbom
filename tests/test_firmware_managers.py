@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from jochwacht_sbom.sbom.firmware_managers import (
+    PIO_BARE_REASON,
     PIO_NO_BOARD_REASON,
     _pio_option,
     read_idf_lock,
@@ -454,3 +455,29 @@ def test_a_range_stated_once_stays(tmp_path: Path) -> None:
                  "[a]\nplatform = atmelavr\n[b]\nplatform = atmelavr@~4.0.1\n")
     [avr] = read_platformio_ini(ini)
     assert (avr.purl, avr.declared_range) == ("pkg:generic/platformio/atmelavr", "~4.0.1")
+
+
+def test_owner_type_name_is_owner_name(tmp_path: Path) -> None:
+    # #527 (d): PlatformIO 6's owner/library/name is the package owner/name
+    ini = _write(tmp_path, "platformio.ini",
+                 "[env:a]\nlib_deps = lewisxhe/library/XPowersLib@0.3.3\n"
+                 "[env:b]\nlib_deps = lewisxhe/XPowersLib@0.3.3\n")
+    [dep] = read_platformio_ini(ini)
+    assert (dep.purl, dep.scope) == ("pkg:generic/lewisxhe/XPowersLib@0.3.3", "")
+
+
+def test_a_bare_name_takes_its_owner_from_the_install_state_per_board(tmp_path: Path) -> None:
+    # #527 (b), (c): .piopm as PlatformIO 6.2.0 writes it; a board without
+    # one (a framework's own library) keeps the bare name with the reason
+    ini = _write(tmp_path, "platformio.ini",
+                 "[env:a]\nlib_deps = Servo\n[env:b]\nlib_deps = Servo\n"
+                 "[env:c]\nlib_deps = arduino-libraries/Servo\n[env:d]\nlib_deps = Other\n")
+    _write(tmp_path / ".pio" / "libdeps" / "a" / "Servo", ".piopm",
+           '{"type": "library", "name": "Servo", "version": "1.3.0", "spec": {"owner": '
+           '"arduino-libraries", "id": 883, "name": "Servo", "requirements": null, "uri": null}}')
+    got = {d.purl: (d.conditions, d.properties) for d in read_platformio_ini(ini)}
+    assert got["pkg:generic/arduino-libraries/Servo"] == (
+        ["env:a", "env:c"], {"registry-owner-from": ".pio/libdeps (.piopm)"})
+    assert got["pkg:generic/Servo"] == (["env:b"], {
+        "not-resolved-reason": PIO_BARE_REASON + "; may be arduino-libraries/Servo"})
+    assert got["pkg:generic/Other"][1] == {"not-resolved-reason": PIO_BARE_REASON}
