@@ -39,3 +39,16 @@ def test_meshtastic_archives_are_their_repositories(bill: Any) -> None:
     assert not [c["name"] for c in comps if c["name"].endswith((".zip", ".tar.gz"))]
     sha = "fa352d668c53f290cfa480a5f79ad422cd828c70"
     assert by_name["OneButton"]["version"] == sha
+
+
+@pytest.mark.story(519)
+def test_a_fork_an_archive_and_the_registry_are_two(bill: Any) -> None:
+    sha = "343024632ee78d6216907b2353fc943a62422d80"
+    mesh = {c["purl"] for c in bill(FIX / "meshtastic_093b8fd").components}
+    assert {f"pkg:github/meshtastic/ESP8266Audio@{sha}",
+            f"pkg:github/earlephilhower/ESP8266Audio@{sha}"} <= mesh
+    assert {"pkg:github/lovyan03/LovyanGFX@1.2.35",
+            "pkg:generic/lovyan03/LovyanGFX@1.2.35"} <= mesh
+    marlin = {c["purl"] for c in bill(FIX / "marlin_f4b698a").components}
+    assert {"pkg:github/pkElectronics/SoftwareSerialM",
+            "pkg:generic/SoftwareSerialM"} <= marlin

@@ -3789,6 +3789,15 @@ def _is_ignored(rel_path: str, name: str, patterns: list[str]) -> bool:
     )
 
 
+#: #519 (coordination 05.12.2026): ecosystems whose component is its purl,
+#: not its name and version. A PlatformIO library comes from the registry,
+#: a GitHub fork or an archive: meshtastic's ESP8266Audio and
+#: earlephilhower's at one commit, LovyanGFX 1.2.35 from an archive and
+#: from the registry, Marlin's SoftwareSerialM fork and the registry's are
+#: two components each.
+PURL_IDENTITY = frozenset({"platformio"})
+
+
 def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
     """One entry per (name, version, ecosystem), first found first; a later
     copy with a stronger role raises the kept one's role (#318)."""
@@ -3799,6 +3808,8 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
         # from two project files are ONE component.
         name_key = dep.name.lower() if dep.ecosystem == "nuget" else dep.name
         key = (name_key, dep.version, dep.ecosystem)
+        if dep.ecosystem in PURL_IDENTITY and dep.purl:
+            key = ("purl", dep.purl, dep.ecosystem)
         kept = seen.get(key)
         if kept is None:
             seen[key] = dep

@@ -42,6 +42,7 @@ from jochwacht_sbom.sbom.classify import (
 from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
+    PURL_IDENTITY,
     is_version_range,
     material_folder,
     project_roots,
@@ -787,6 +788,8 @@ def collect_components(
                              purl=dep.purl or "", declared_range=dep.declared_range or "")
             continue
         key = (_identity(dep.name), dep.version)
+        if dep.ecosystem in PURL_IDENTITY and dep.purl:
+            key = ("purl:" + dep.purl, dep.version)        # #519
         if key in merged:
             continue
         # A tool / program-only Find module the scanner already marked
@@ -901,7 +904,7 @@ def collect_components(
     # Cross-path match stays fuzzy (a build file writes
     # `GStreamer_video` for what the lockfile calls `gstreamer`);
     # only the identity key above is exact.
-    seen_names = {normalize_dep_name(name) for name, _version in merged}
+    seen_names = {normalize_dep_name(c.name) for c in merged.values()}   # #519: purl keys
     # A go.mod the Go reader of path 1 read (#368) is answered there: the
     # built set, vendor/modules.txt, or the marked requirements. The
     # pipeline's go.mod reader would add every requirement that is NOT built

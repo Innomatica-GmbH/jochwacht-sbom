@@ -249,3 +249,21 @@ version: 2.0.0
 """)
     deps = [d for d in scan_directory_recursive(tmp_path, max_depth=5) if d.name == "ip101"]
     assert [(d.version, d.scope, d.condition) for d in deps] == [("1.2.0", "required", "")]
+
+
+
+def test_platformio_components_are_their_purls() -> None:
+    # #519: one name and one version from two sources are two components;
+    # another ecosystem keeps its name and version as identity
+    from jochwacht_sbom.sbom.scanner import Dependency, merge_same
+
+    deps = [Dependency(name="Lib", version="1.0", ecosystem="platformio",
+                       purl="pkg:github/fork/Lib@1.0"),
+            Dependency(name="Lib", version="1.0", ecosystem="platformio",
+                       purl="pkg:generic/owner/Lib@1.0"),
+            Dependency(name="Lib", version="1.0", ecosystem="platformio",
+                       purl="pkg:github/fork/Lib@1.0"),
+            Dependency(name="x", version="1", ecosystem="pypi", purl="pkg:pypi/x@1"),
+            Dependency(name="x", version="1", ecosystem="pypi", purl="pkg:pypi/X@1")]
+    assert [d.purl for d in merge_same(deps)] == [
+        "pkg:github/fork/Lib@1.0", "pkg:generic/owner/Lib@1.0", "pkg:pypi/x@1"]
