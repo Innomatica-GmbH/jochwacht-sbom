@@ -614,6 +614,14 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
             f"what they declare is not in the bill: {fg(no_reader)} — tell "
             f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
+    if stats.yocto_scope_unknown:
+        # #537 (coordination 05.12.2026): the bill is written, and is
+        # incomplete like any other; the closing line says so
+        click.get_current_context().call_on_close(lambda: console.print(
+            "[red]Bill incomplete:[/red] a Yocto build was found, but which packages its "
+            "image installs is unknown (named above); use the build system's SBOM "
+            "(INHERIT += \"create-spdx\") or keep the image's manifest beside its "
+            "testdata.json.", soft_wrap=True))
     if embedded_code:
         # #470: embedded code that is not read is named on every path, with
         # the way to add it — never only on the empty-bill path.
@@ -741,7 +749,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         # is an error before anything else.
         if failed_readers:
             sys.exit(1)
-        if stats.build_files_scanned == 0:
+        if stats.build_files_scanned == 0 and not stats.yocto_scope_unknown:
             sys.exit(2)
         # #537 (coordination 05.12.2026): build files were read, so the run
         # ends like every other — "Found 0 components (+n conditional)" and

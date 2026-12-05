@@ -1156,4 +1156,12 @@ def collect_components(
             Path(os.path.relpath(src, path.resolve())).as_posix() for src in br_sources
         ],
     )
+    if stats.yocto_scope_unknown:
+        # #537 (coordination 05.12.2026): a Yocto build whose image is not
+        # determined; the layers' own recipes stay declared (#525), and say why
+        from jochwacht_sbom.sbom.recipes import RECIPE_PROPERTY, YOCTO_IMAGE_UNKNOWN_REASON
+
+        for comp in components:
+            if comp.properties.get(RECIPE_PROPERTY) == "yocto":
+                comp.properties["not-resolved-reason"] = YOCTO_IMAGE_UNKNOWN_REASON
     return components, stats
