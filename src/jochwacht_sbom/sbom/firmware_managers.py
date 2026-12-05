@@ -125,6 +125,10 @@ def _esp_idf(spec: str, version: str = "") -> Dependency:
 
 # -- ESP-IDF -----------------------------------------------------------------
 
+#: #524: dependencies.lock's component_hash, kept as jochwacht:idf-component-hash
+IDF_HASH_PROPERTY = "idf-component-hash"
+_SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+
 def _yaml(path: Path) -> Any:
     # BaseLoader: every scalar stays the text that was written ("9.10" is
     # no float 9.1)
@@ -225,6 +229,7 @@ def read_idf_lock(path: Path) -> list[Dependency]:
     for raw_name, entry in deps_map.items():
         if not isinstance(entry, dict):
             continue
+        before = len(out)
         name = str(raw_name).strip()
         version = entry.get("version") if isinstance(entry.get("version"), str) else ""
         source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
@@ -243,6 +248,11 @@ def read_idf_lock(path: Path) -> list[Dependency]:
             if dep.version and revision and revision != "0":
                 dep.properties["idf-component-revision"] = revision
             out.append(dep)
+        digest = entry.get("component_hash")
+        if len(out) > before and isinstance(digest, str) and _SHA256.fullmatch(digest):
+            # #524: the component manager's hash over the component's files,
+            # no checksum of a file: its own property, never a CycloneDX hash
+            out[-1].properties[IDF_HASH_PROPERTY] = digest.lower()
     logger.info("Found %d components in %s", len(out), path)
     return out
 

@@ -56,6 +56,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: go.sum's h1: is the Go directory hash (kept as jochwacht:go-h1); Yarn
 #: Berry's checksum hashes yarn's own cache archive.
 GO_SUM_NOTE = "go.sum"
+#: #524: ESP-IDF's component_hash is a hash over the component's files
+IDF_LOCK_NOTE = "dependencies.lock (ESP-IDF)"
 YARN_BERRY_NOTE = "yarn.lock (Berry)"
 
 
@@ -1103,6 +1105,8 @@ def collect_components(
         unread_sums.add(GO_SUM_NOTE)
     if any(p.name == "yarn.lock" and _yarn_berry(p) for p in manifest_files):
         unread_sums.add(YARN_BERRY_NOTE)
+    if any("idf-component-hash" in c.properties for c in real):
+        unread_sums.add(IDF_LOCK_NOTE)
     stats = CheckStats(
         checksums_not_read=sorted(unread_sums),
         build_files_scanned=len(

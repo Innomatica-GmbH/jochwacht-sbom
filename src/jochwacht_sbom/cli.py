@@ -851,13 +851,20 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(f"Maven: parent {fg(parent)} not read: the versions and "
                       f"properties it sets stay open (jochwacht:not-resolved-reason).",
                       soft_wrap=True)
-    from jochwacht_sbom.collector import GO_SUM_NOTE, YARN_BERRY_NOTE
+    from jochwacht_sbom.collector import GO_SUM_NOTE, IDF_LOCK_NOTE, YARN_BERRY_NOTE
 
     if GO_SUM_NOTE in stats.checksums_not_read:
         # #417 (coordination 04.12.2026): h1: is no checksum of a file
         console.print(
             "go.sum states the Go directory hash (h1:), no checksum of a file: it stands "
             "as the property jochwacht:go-h1, the Go components count as without a "
+            "checksum.", soft_wrap=True)
+    if IDF_LOCK_NOTE in stats.checksums_not_read:
+        # #524: as go.sum's h1: (#417), a hash over files, no checksum of one
+        console.print(
+            "dependencies.lock (ESP-IDF) states the component manager's hash over a "
+            "component's files (component_hash), no checksum of a file: it stands as the "
+            "property jochwacht:idf-component-hash, those components count as without a "
             "checksum.", soft_wrap=True)
     if YARN_BERRY_NOTE in stats.checksums_not_read:
         console.print(

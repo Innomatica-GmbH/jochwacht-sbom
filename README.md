@@ -375,7 +375,10 @@ is no longer offered; with `--send` they end with a message.
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
   `require: "no"` is optional, its condition as `jochwacht:condition`
   (#520); an ESP revision (`0.1.0~2`) is
-  `0.1.0` with `jochwacht:idf-component-revision` 2,
+  `0.1.0` with `jochwacht:idf-component-revision` 2; the lock's
+  `component_hash` (a hash over the component's files, no checksum of a
+  file) is `jochwacht:idf-component-hash` (#524), the component counts as
+  without a checksum,
 - **copied libraries** (#476): cJSON, sqlite (amalgamation), mbedTLS, lwIP,
   paho.mqtt.c and paho.mqtt.embedded-c copied into the tree (also inside
   `vendor/`) are components with the version their own files state, and
