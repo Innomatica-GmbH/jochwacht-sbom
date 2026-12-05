@@ -156,4 +156,4 @@ def test_the_help_and_the_readme_name_the_images() -> None:
     assert "unpacked Debian or Alpine images" in helped
     readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
                       .read_text(encoding="utf-8").split())
-    assert "**unpacked Debian and Alpine images** (#370)" in readme
+    assert "**unpacked Debian and Alpine images**: run the tool in the image" in readme

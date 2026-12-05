@@ -1237,8 +1237,9 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
 
     Exit 0: the light (green, yellow, orange or red; with purpose build it
     never refuses). Exit 1: purpose release and the version must not be
-    released. Exit 2: an error, a later upload replaced this one, or the
-    upload is still read in or compared when --wait is over. Exit 3:
+    released. Exit 2: an error, a later upload replaced this one, a change
+    that waits for a person to confirm it in the portal, or the upload is
+    still read in or compared when --wait is over. Exit 3:
     Jochwacht could not read the upload in (ingest_failed, with its reason);
     the SBOM in force stays monitored. The ready line of the
     answer is always printed. The key comes from JOCHWACHT_API_KEY.
