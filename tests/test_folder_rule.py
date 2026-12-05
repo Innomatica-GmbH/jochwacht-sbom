@@ -16,6 +16,7 @@ NAMES = {
     "fixtures", "samples", "benchmarks", "docs", "contrib",
     "doc", "dev-docs", "website", "__tests__", "test_package", "playground",  # #499
     "fuzz",                                                                    # #512
+    ".github",                                                                 # #540
 }
 
 
@@ -43,3 +44,13 @@ def test_a_project_named_playground_is_not_material(tmp_path: Path) -> None:
     (root / "__tests__").mkdir()
     assert material_folder(root / "src", root, (root,)) == ""
     assert material_folder(root / "__tests__", root, (root,)) == "__tests__"
+
+
+def test_github_carries_its_own_reason() -> None:
+    # #540: CI configuration, not test material; the folder rule's other
+    # names carry none (the folder says it)
+    from jochwacht_sbom.sbom.scanner import GITHUB_FOLDER_REASON, material_reason
+
+    assert material_reason(".github") == GITHUB_FOLDER_REASON
+    assert material_reason("tools/.github") == GITHUB_FOLDER_REASON
+    assert material_reason("tests") == "" and material_reason("github") == ""

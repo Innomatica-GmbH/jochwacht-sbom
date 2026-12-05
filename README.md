@@ -391,6 +391,15 @@ is no longer offered; with `--send` they end with a message.
   `component_hash` (a hash over the component's files, no checksum of a
   file) is `jochwacht:idf-component-hash`, the component counts as
   without a checksum,
+- **git submodules**: each submodule of `.gitmodules` is a component with
+  the commit the project's git index pins (`jochwacht:git-commit`), its
+  version the release tag on that commit where the submodule's git has one;
+  nothing is asked of a remote. A submodule below test, example or docs
+  material is excluded like any file there (`jochwacht:excluded-folder`);
+  one below `.github` is the repository's CI configuration, excluded with
+  that reason; vcpkg as a submodule (`github.com/microsoft/vcpkg`, also as
+  a URL relative to the project's own remote) is a tool to build with,
+  excluded by its repository, never by its folder name,
 - **copied libraries**: cJSON, sqlite (amalgamation), mbedTLS, lwIP,
   paho.mqtt.c and paho.mqtt.embedded-c copied into the tree (also inside
   `vendor/`) are components with the version their own files state, and

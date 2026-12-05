@@ -45,6 +45,7 @@ from jochwacht_sbom.sbom.scanner import (
     PURL_IDENTITY,
     is_version_range,
     material_folder,
+    material_reason,
     project_roots,
     scan_directory_recursive,
 )
@@ -993,6 +994,7 @@ def collect_components(
             # aufgeloesten Bau ist nicht entscheidbar, ob sie mitgeht.
             scope="excluded" if is_excluded else "optional",
             properties={"excluded-folder": src_folder} if src_folder else {},
+            scope_reason=material_reason(src_folder) if src_folder else "",
         )
         maven_reason = _maven_not_shipped(pdep.scope) if pdep.ecosystem == "maven" else ""
         if maven_reason:

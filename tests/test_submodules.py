@@ -105,3 +105,79 @@ def test_a_checked_out_submodule_with_its_tag(tmp_path: Path) -> None:
     assert comps["lwip"]["version"] == "2.2.0"
     assert comps["lwip"]["purl"] == "pkg:github/lwip-tcpip/lwip@STABLE-2_2_0_RELEASE"
     assert "sphinx" not in comps  # the submodule's own files are not the project's
+
+
+# -- #540: the one folder rule and package managers -------------------------
+
+def _with(root: Path, path: str, url: str) -> Path:
+    root.mkdir()
+    (root / ".gitmodules").write_text(
+        f'[submodule "s"]\n\tpath = {path}\n\turl = {url}\n', encoding="utf-8")
+    (root / "CMakeLists.txt").write_text("project(fw C)\n", encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "update-index", "--add", "--cacheinfo", f"160000,{SHA},{path}")
+    return root
+
+
+@pytest.mark.parametrize(("path", "folder"), [
+    ("tests/test_artifacts/git/flask", "tests"),
+    ("okhttp-hpacktests/src/test/resources/hpack-test-case", "okhttp-hpacktests/src/test"),
+    ("examples/demo", "examples"),
+])
+def test_a_submodule_below_test_material_is_excluded(
+        tmp_path: Path, path: str, folder: str) -> None:
+    comps, _ = _run(_with(tmp_path / "p", path, "https://github.com/a/b.git"))
+    (comp,) = comps.values()
+    assert comp["scope"] == "excluded" and _props(comp)["jochwacht:excluded-folder"] == folder
+    assert "jochwacht:not-shipped-reason" not in _props(comp)
+
+
+def test_a_submodule_of_the_product_stays_required(tmp_path: Path) -> None:
+    comps, _ = _run(_with(tmp_path / "p", "lib/lwip", "https://github.com/lwip-tcpip/lwip"))
+    assert comps["lwip"].get("scope", "required") == "required"
+
+
+def test_a_submodule_below_github_is_ci_configuration(tmp_path: Path) -> None:
+    from jochwacht_sbom.sbom.scanner import GITHUB_FOLDER_REASON
+
+    comps, _ = _run(_with(tmp_path / "p", ".github/actions/pr-lint-action",
+                          "https://github.com/morrisoncole/pr-lint-action.git"))
+    props = _props(comps["pr-lint-action"])
+    assert comps["pr-lint-action"]["scope"] == "excluded"
+    assert props["jochwacht:excluded-folder"] == ".github"
+    assert props["jochwacht:not-shipped-reason"] == GITHUB_FOLDER_REASON
+
+
+@pytest.mark.parametrize("url", ["https://github.com/microsoft/vcpkg.git",
+                                 "https://github.com/microsoft/vcpkg",
+                                 "git@github.com:microsoft/vcpkg.git"])
+def test_vcpkg_as_a_submodule_is_a_tool_by_its_repository(tmp_path: Path, url: str) -> None:
+    comps, _ = _run(_with(tmp_path / "p", "external/vcpkg", url))
+    (comp,) = comps.values()
+    assert comp["scope"] == "excluded"
+    assert _props(comp)["jochwacht:not-shipped-reason"] == (
+        "package manager vcpkg as a git submodule: a tool to build with, not shipped")
+
+
+def test_a_relative_url_is_read_against_the_projects_own_remote(tmp_path: Path) -> None:
+    # vowpal_wabbit: url = ../../microsoft/vcpkg.git, origin on GitHub
+    root = _with(tmp_path / "p", "ext_libs/vcpkg", "../../microsoft/vcpkg.git")
+    _git(root, "remote", "add", "origin", "https://github.com/VowpalWabbit/vowpal_wabbit.git")
+    comps, _ = _run(root)
+    (comp,) = comps.values()
+    assert comp["scope"] == "excluded"
+
+
+@pytest.mark.parametrize("url", ["https://github.com/someone/vcpkg.git",
+                                 "https://gitlab.com/microsoft/vcpkg.git"])
+def test_a_folder_or_name_vcpkg_alone_is_no_package_manager(tmp_path: Path, url: str) -> None:
+    # only the repository decides, never the name or the folder
+    comps, _ = _run(_with(tmp_path / "p", "vcpkg", url))
+    (comp,) = comps.values()
+    assert comp.get("scope", "required") == "required"
+
+
+def test_a_relative_url_without_a_remote_decides_nothing(tmp_path: Path) -> None:
+    comps, _ = _run(_with(tmp_path / "p", "ext_libs/vcpkg", "../../microsoft/vcpkg.git"))
+    (comp,) = comps.values()
+    assert comp.get("scope", "required") == "required"

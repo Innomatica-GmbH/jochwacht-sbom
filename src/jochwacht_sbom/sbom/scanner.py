@@ -3936,7 +3936,20 @@ _TEST_SCOPE_DIRS = frozenset({
     # #512: cargo-fuzz's fuzz/ (ripgrep: libfuzzer-sys, arbitrary …) as test
     # material; exactly that name (okhttp's fuzzing/ is not in the rule)
     "fuzz",
+    # #540 (coordination 05.12.2026): the repository's CI configuration
+    # (superset's .github/actions/* submodules), with its own reason
+    ".github",
 })
+
+#: #540: what a component below .github is
+GITHUB_FOLDER_REASON = ("CI configuration of the repository (.github): run by the CI "
+                        "service, not shipped")
+
+
+def material_reason(folder: str) -> str:
+    """The not-shipped reason a deciding *folder* carries of its own; ""
+    for test, example and docs material, which the folder names itself."""
+    return GITHUB_FOLDER_REASON if folder.rsplit("/", 1)[-1].lower() == ".github" else ""
 
 
 def project_roots(path: Path) -> tuple[Path, ...]:
@@ -4078,7 +4091,20 @@ def scan_directory_recursive(
                 # its own reason.
                 if dep.scope != "excluded" and not dep.declared:
                     dep.scope = "excluded"
+                    dep.scope_reason = dep.scope_reason or material_reason(folder)
                     dep.properties.setdefault("excluded-folder", folder)
+        # A git submodule lives where .gitmodules points, not beside it:
+        # pipenv's tests/test_artifacts/git/flask, okhttp's
+        # src/test/resources/hpack-test-case stood as shipped (regression
+        # run of 05.12.2026). Its own path goes through the one rule.
+        for dep in found:
+            sub = (dep.properties or {}).get("git-submodule-path")
+            if sub and dep.scope != "excluded" and not dep.declared:
+                sub_folder = material_folder(current / sub, path, roots)
+                if sub_folder:
+                    dep.scope = "excluded"
+                    dep.scope_reason = dep.scope_reason or material_reason(sub_folder)
+                    dep.properties.setdefault("excluded-folder", sub_folder)
         all_deps.extend(found)
 
         if depth >= max_depth:
