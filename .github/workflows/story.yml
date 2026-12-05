@@ -86,7 +86,7 @@ jobs:
       # story(494): coz 63f83f4 as a whole; benchmarks/sqlite holds the
       # sqlite amalgamation 3.8.8.2 next to Cargo crates
       - name: coz for the copied library scope story
-        if: env.STORY == 'all' || env.STORY == '494' || env.STORY == '492'
+        if: env.STORY == 'all' || env.STORY == '494' || env.STORY == '492' || env.STORY == '493'
         shell: bash
         run: |
           T="$RUNNER_TEMP/coz"
@@ -115,7 +115,7 @@ jobs:
           } >> "$GITHUB_ENV"
       # story(492): xtuml/masl, 65 Conan recipes (conanfile.py), none read
       - name: masl for the Conan recipe story
-        if: env.STORY == 'all' || env.STORY == '492'
+        if: env.STORY == 'all' || env.STORY == '492' || env.STORY == '493'
         shell: bash
         run: |
           T="$RUNNER_TEMP/masl"
