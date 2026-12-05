@@ -327,7 +327,12 @@ class TestUnsupportedBuild:
         (proj / "BUILD.bazel").write_text("", encoding="utf-8")
         res = CliRunner().invoke(check_cli.main, [str(proj)])
         assert res.exit_code == 0, res.output
-        assert "Not read (no reader yet): bazel (1)" in res.output
+        # #300 (kunde5): the last line, not a dim note in the middle
+        last = " ".join(res.output.strip().splitlines()[-1].split())
+        assert last == ("Bill incomplete: build files this collector has no reader for, "
+                        "what they declare is not in the bill: bazel (1) — tell "
+                        f"{diagnosis.SUPPORT_ADDRESS} if you need it.")
+        assert "Not read (no reader yet)" not in res.output
         assert not (proj / diagnosis.DIAGNOSIS_FILENAME).exists()
 
     def test_markers_respect_exclusions_and_ignore_file(self, tmp_path: Path) -> None:

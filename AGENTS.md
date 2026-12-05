@@ -36,6 +36,10 @@ leaves their machine.
 - Lint with the same ruff rule set as the suite (`ruff check src tests`),
   run `pytest -q` before pushing; the `tests` workflow runs both on 3.11 and
   3.12 and fails fast.
+- A ticket of the coordination is done when its story test is green:
+  `tests/stories/`, marker `story(<nr>)`, on the real case the ticket names.
+  `pytest --story <nr>` runs it (nothing else runs then); the `story`
+  workflow is the small run (by hand with a number, all on every push).
 - Releases: tag `vX.Y.Z` → the `publish` workflow builds and publishes
   `jochwacht-sbom` (PyPI, Trusted Publishing) and the Linux binary. A
   release needs `.github/release-notes/vX.Y.Z.md`.
