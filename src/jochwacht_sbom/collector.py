@@ -19,6 +19,7 @@ import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -584,6 +585,39 @@ def _scan_build_output(
     return deps, sources
 
 
+@lru_cache(maxsize=1)
+def _library_targets() -> tuple[tuple[frozenset[str], frozenset[str]], ...]:
+    """(names, targets) of sbom/data/library_targets.yaml (#486), lower case."""
+    import yaml
+
+    doc = yaml.safe_load((Path(__file__).parent / "sbom" / "data" /
+                          "library_targets.yaml").read_text(encoding="utf-8")) or {}
+    return tuple((frozenset(n.lower() for n in lib["names"]),
+                  frozenset(t.lower() for t in lib["targets"]))
+                 for lib in doc.get("libraries", []))
+
+
+def _fold_library_targets(comps: list[CheckComponent]) -> list[CheckComponent]:
+    """#486: a linked name that is a target of a library in the bill
+    (mbedcrypto, mbedx509 of a fetched mbedtls) is that library, not a
+    component of its own; it travels on it as library-targets. Without the
+    library in the bill the name stays."""
+    out = list(comps)
+    for names, targets in _library_targets():
+        library = next((c for c in out if c.name.lower() in names
+                        and (c.version or c.declared_range)), None)
+        if library is None:
+            continue
+        folded = [c for c in out if c is not library and c.name.lower() in targets
+                  and not c.version and not c.declared_range]
+        if not folded:
+            continue
+        library.properties = dict(library.properties or {})
+        library.properties["library-targets"] = ", ".join(sorted(c.name for c in folded))
+        out = [c for c in out if all(c is not f for f in folded)]
+    return out
+
+
 def collect_components(
     path: Path,
     *,
@@ -967,7 +1001,7 @@ def collect_components(
     # Real components first, then the marked alternatives. The
     # component COUNT and the ecosystem list cover only real components; the
     # conditional ones are surfaced through stats.conditional.
-    real = list(merged.values()) + build_comps + yocto_comps
+    real = _fold_library_targets(list(merged.values())) + build_comps + yocto_comps
     components = real + conditional_comps
     ecosystems = sorted({c.ecosystem for c in real if c.ecosystem})
 
