@@ -374,6 +374,18 @@ def _pio_extra_missing(root: Path) -> list[str]:
     return out
 
 
+def _lock_unscoped(root: Path) -> list[str]:
+    """#491: each lockfile whose development packages are not told apart."""
+    out: list[str] = []
+    for where, why in tree.lock_unscoped():
+        try:
+            shown = where.resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            shown = where.name
+        out.append(strip_control_chars(f"{shown} ({why})"))
+    return out
+
+
 def _requirements_incomplete(root: Path) -> list[str]:
     """#301: each requirement line pip refuses, as ``file: line``."""
     out: list[str] = []
@@ -1150,6 +1162,7 @@ def collect_components(
         not_understood_files=_not_understood_files(path),
         requirements_read=_requirements_read(path),
         pio_extra_missing=_pio_extra_missing(path),
+        lock_unscoped=_lock_unscoped(path),
         requirements_incomplete=_requirements_incomplete(path),
         version_managed=tree.version_managed(),
         pom_parents_unread=tree.pom_parents_unread(),

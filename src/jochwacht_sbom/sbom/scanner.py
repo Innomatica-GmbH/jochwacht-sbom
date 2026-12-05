@@ -1767,8 +1767,9 @@ _YARN_LOCAL_PROTOCOLS = ("@workspace:", "@link:", "@portal:")
 def scan_yarn_lock(path: Path) -> list[Dependency]:
     """Parse a yarn.lock — Yarn Classic (v1) and Berry (v2+) text formats.
 
-    Only names and resolved versions are read (the twin stays simpler than
-    the suite: no dependency edges, no dev-scope closure).
+    Names, resolved versions and the integrity; what only devDependencies of
+    the project's package.json files reach is excluded (#491, sbom/
+    yarn_scopes.py: an internal graph, never written into the bill).
     """
     deps: list[Dependency] = []
     try:
@@ -1819,7 +1820,16 @@ def scan_yarn_lock(path: Path) -> list[Dependency]:
                 deps.append(last)
             current_name = None
 
-    logger.info("Found %d dependencies in %s", len(deps), path)
+    from jochwacht_sbom.sbom.yarn_scopes import DEV_REASON, YarnScopes
+
+    scopes = YarnScopes.read(path, lines)
+    dev = scopes.decide(is_test_material_part)
+    if scopes.unsupported:
+        tree.note_lock_unscoped(path, scopes.unsupported)
+    for dep in deps:
+        if f"{dep.name}@{dep.version}" in dev:
+            dep.scope, dep.scope_reason = "excluded", DEV_REASON
+    logger.info("Found %d dependencies in %s (%d development only)", len(deps), path, len(dev))
     return deps
 
 

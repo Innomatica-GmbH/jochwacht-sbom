@@ -164,6 +164,20 @@ and is no longer read as one. The Go standard library stands as
 `pkg:golang/stdlib@<version>`, with the version of the toolchain or of
 `go.mod`, and where it came from.
 
+**JavaScript development packages.** A package only development needs is
+excluded. `package-lock.json` (v2, v3) states it per package (`dev`,
+`devOptional`; `optional` is optional). `pnpm-lock.yaml` and `yarn.lock`
+(Classic and Berry) state nothing: the collector follows the lockfile's
+own dependencies from the `dependencies`, `optionalDependencies` and
+`devDependencies` of the project's `package.json` files (workspaces too),
+and what only `devDependencies` reach is excluded (yarn.lock: "reached
+only from devDependencies of package.json, not shipped"). That graph is
+used for this decision only; the bill holds none. A package no
+`package.json` entry reaches stays shipped. A workspace below test
+material ships nothing. A `yarn.lock` without a `package.json` beside it
+(a Kotlin/JS `kotlin-js-store`) is named at the end of the run: its
+packages are all listed as shipped.
+
 **Python development sections.** A package that stands only in the
 `develop` section of `Pipfile.lock` is excluded ("development only, not
 shipped"); one in `default` is required. A package of `poetry.lock`
