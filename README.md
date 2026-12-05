@@ -354,7 +354,10 @@ is no longer offered; with `--send` they end with a message.
   version unresolved. Neither registry has a purl type:
   `pkg:generic/<namespace>/<name>@<version>` (`pkg:generic/lvgl/lvgl@9.2.2`),
   an Arduino library `pkg:generic/<name>`, a GitHub source
-  `pkg:github/<owner>/<repo>@<ref>`. `idf` itself is the component `esp-idf`
+  `pkg:github/<owner>/<repo>@<ref>` — also a GitHub or GitLab archive
+  (`…/archive/refs/tags/2.0.6.zip`, a release download): the repository at
+  that ref, never the file name; another host's archive keeps its URL as
+  `download_url`. `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`; an ESP revision (`0.1.0~2`) is
   `0.1.0` with `jochwacht:idf-component-revision` 2,
 - **copied libraries** (#476): cJSON, sqlite (amalgamation), mbedTLS, lwIP,
