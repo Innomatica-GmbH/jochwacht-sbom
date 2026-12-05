@@ -188,3 +188,38 @@ lib_deps = owner/Main@0.1
     assert why["platformio.ini"] == "extra_configs ../outside.ini: outside its folder, not read"
     assert why["b.ini"].startswith("1 entry ([features], custom_*) name libraries")
     tree.reset_unreadable()
+
+
+def test_idf_rules_matches_and_require_no(tmp_path: Path) -> None:
+    # #520
+    yml = _write(tmp_path, "main/idf_component.yml", """
+dependencies:
+  idf: ">=5.0"
+  espressif/plain: "1.0.0"
+  espressif/ruled:
+    version: "^1.1.0"
+    rules:
+      - if: "target in [esp32p4]"
+      - if: "idf_version >=5.3"
+  espressif/matched:
+    matches:
+      - if: "idf_version >=5.4"
+        version: "2.0.0"
+      - if: "idf_version <5.4"
+        version: "1.0.0"
+  espressif/board:
+    version: "3.0.*"
+    require: "no"
+  espressif/private:
+    version: "1.0.0"
+    require: private
+""")
+    got = {d.name: (d.scope, d.condition) for d in read_idf_manifest(yml)}
+    assert got == {
+        "esp-idf": ("", ""),
+        "plain": ("", ""),
+        "ruled": ("optional", "if: target in [esp32p4]; if: idf_version >=5.3"),
+        "matched": ("optional", "matches: idf_version >=5.4 → 2.0.0 | idf_version <5.4 → 1.0.0"),
+        "board": ("optional", "require: no"),
+        "private": ("", ""),
+    }

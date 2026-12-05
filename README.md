@@ -360,7 +360,10 @@ is no longer offered; with `--send` they end with a message.
   (`…/archive/refs/tags/2.0.6.zip`, a release download): the repository at
   that ref, never the file name; another host's archive keeps its URL as
   `download_url`. `idf` itself is the component `esp-idf`
-  with the property `jochwacht:platform`; an ESP revision (`0.1.0~2`) is
+  with the property `jochwacht:platform`. A manifest entry used for some
+  targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
+  `require: "no"` is optional, its condition as `jochwacht:condition`
+  (#520); an ESP revision (`0.1.0~2`) is
   `0.1.0` with `jochwacht:idf-component-revision` 2,
 - **copied libraries** (#476): cJSON, sqlite (amalgamation), mbedTLS, lwIP,
   paho.mqtt.c and paho.mqtt.embedded-c copied into the tree (also inside
