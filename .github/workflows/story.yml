@@ -38,7 +38,7 @@ jobs:
       # them; the other three submodules stay not checked out. paho.mqtt.cpp
       # at 561db58 with its submodule not checked out.
       - name: pico-sdk and paho.mqtt.cpp for the submodule story
-        if: env.STORY == 'all' || env.STORY == '471' || env.STORY == '476'
+        if: env.STORY == 'all' || env.STORY == '471' || env.STORY == '476' || env.STORY == '486'
         shell: bash
         run: |
           P="$RUNNER_TEMP/pico-sdk"
@@ -71,6 +71,18 @@ jobs:
           git -C "$C" submodule --quiet update --init --depth 1 externals/paho.mqtt.c
           echo "JW_STORY_SQLITE=$S/sqlite-amalgamation-3460100" >> "$GITHUB_ENV"
           echo "JW_STORY_PAHO_CPP_SUB=$C" >> "$GITHUB_ENV"
+      # story(486): tesla-ble 67ec5c7 as a whole (not the excerpt fixture):
+      # it fetches mbedtls and links mbedcrypto and mbedx509. pico-sdk of the
+      # 471 step is the second case.
+      - name: tesla-ble for the library target story
+        if: env.STORY == 'all' || env.STORY == '486'
+        shell: bash
+        run: |
+          T="$RUNNER_TEMP/tesla-ble"
+          git init --quiet "$T"
+          git -C "$T" fetch --quiet --depth 1 https://github.com/yoziru/tesla-ble.git 67ec5c7ff8cf14664d76810d9f8e3fb4b499387a
+          git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          echo "JW_STORY_TESLA=$T" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |

@@ -1,0 +1,22 @@
+# Library targets a library builds, by which projects link it (#486).
+# jochwacht-sbom only, not shared with the suite.
+#
+# When the library itself is in the bill (fetched, a submodule, a west module,
+# a copy), a linked name of its targets is no component of its own: it is
+# that library, and travels on it as the property library-targets.
+# Without the library in the bill a linked name stays what it is today.
+#
+# names: the names the library has as a component (compared ignoring case).
+# targets: the add_library names of its own CMake files, as measured.
+libraries:
+  - names: [mbedtls]
+    # measured 05.12.2026: library/CMakeLists.txt of 2.28.8 and v3.6.2 set
+    # mbedtls, mbedx509, mbedcrypto; v3.6.2 3rdparty/everest adds everest;
+    # v4.0.0 has mbedtls, mbedx509 and TF-PSA-Crypto's tfpsacrypto, everest
+    targets: [mbedtls, mbedcrypto, mbedx509, tfpsacrypto, everest]
+  - names: [lwip]
+    # measured 05.12.2026: the add_library calls of lwIP 2.2.0 (pico-sdk
+    # lib/lwip): src/Filelists.cmake and contrib/
+    targets: [lwip, lwipcore, lwipallapps, lwipcontribexamples, lwipcontribapps,
+              lwipcontribaddons, lwipcontribportunix, lwipcontribportwindows,
+              lwipmbedtls]
