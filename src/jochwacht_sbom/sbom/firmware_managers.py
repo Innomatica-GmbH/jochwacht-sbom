@@ -396,22 +396,17 @@ def _pio_platform(value: str, *, package: bool) -> Dependency | None:
     return dep
 
 
-#: #523: at most so many boards are named in a condition, then a count
-_BOARDS_NAMED = 5
-
-
 def _per_board(dep: Dependency, sections: set[str]) -> None:
     """#523: what stands only in [env:<board>] sections is built for those
-    boards only: optional, the boards as the condition. What stands in
-    [env] (every board) or in another section (a base the boards extend,
-    not resolved here) stays as it is; so does what does not ship."""
+    boards only: optional, every board its own condition (coordination
+    05.12.2026: one jochwacht:condition per board, nothing shortened; the
+    list conditions). What stands in [env] (every board) or in
+    another section (a base the boards extend, not resolved here) stays as
+    it is; so does what does not ship."""
     if dep.scope == "excluded" or not all(s.startswith("env:") for s in sections):
         return
-    names = sorted(sections)
-    shown = ", ".join(names[:_BOARDS_NAMED])
-    if len(names) > _BOARDS_NAMED:
-        shown += f" … ({len(names)} boards)"
-    dep.scope, dep.condition = "optional", shown
+    dep.conditions = sorted(sections)
+    dep.scope, dep.condition = "optional", ", ".join(dep.conditions)
 
 
 #: a library in a value of Marlin's [features] or custom_marlin.* (#518)
@@ -436,6 +431,10 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
         if key not in seen:
             seen[key] = dep
             out.append(dep)
+        elif dep.declared_range and not seen[key].declared_range:
+            # #522: Marlin's atmelavr and atmelavr@~4.0.1, one purl: the
+            # range one of them states stays
+            seen[key].declared_range = dep.declared_range
         sections_of.setdefault(key, set()).add(section)
 
     for source, config in [(path, parser), *(

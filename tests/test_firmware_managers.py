@@ -319,7 +319,9 @@ lib_deps = o/OnlyB@1, o/OnlyA@1
     assert got["toolchain-x"] == ("excluded", "")
     assert got["OnlyA"] == ("optional", "env:a, env:b")
     assert got["OnlyB"] == ("optional", "env:b")
-    assert got["Many"] == ("optional", "env:b0, env:b1, env:b2, env:b3, env:b4 … (7 boards)")
+    assert got["Many"] == ("optional", ", ".join(f"env:b{i}" for i in range(7)))
+    many_dep = next(d for d in read_platformio_ini(ini) if d.name == "Many")
+    assert many_dep.conditions == [f"env:b{i}" for i in range(7)]
     one = _write(tmp_path / "one", "platformio.ini", "[env:only]\nlib_deps = o/L@1\n")
     assert [(d.scope, d.condition) for d in read_platformio_ini(one)] == [("", "")]
 
@@ -346,3 +348,12 @@ manifest_hash: x
     got = {d.name: d.properties.get("idf-component-hash") for d in read_idf_lock(lock)}
     assert got == {"a": "a" * 64, "b": None, "esp-idf": None}
     assert not [d for d in read_idf_lock(lock) if d.hashes]
+
+
+
+def test_a_range_stated_once_stays(tmp_path: Path) -> None:
+    # #522: one purl from a bare and a ranged entry (Marlin: atmelavr)
+    ini = _write(tmp_path, "platformio.ini",
+                 "[a]\nplatform = atmelavr\n[b]\nplatform = atmelavr@~4.0.1\n")
+    [avr] = read_platformio_ini(ini)
+    assert (avr.purl, avr.declared_range) == ("pkg:generic/platformio/atmelavr", "~4.0.1")

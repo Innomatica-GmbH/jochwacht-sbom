@@ -171,8 +171,9 @@ def _component(comp: CheckComponent) -> dict[str, object]:
         out["scope"] = comp.scope
 
     props: list[dict[str, str]] = []
-    if comp.condition:
-        props.append({"name": properties.name("condition"), "value": comp.condition})
+    # #523: several conditions (boards) are several properties, none shortened
+    for part in comp.conditions or ([comp.condition] if comp.condition else []):
+        props.append({"name": properties.name("condition"), "value": part})
     if comp.ecosystem:
         props.append({"name": properties.name("ecosystem"), "value": comp.ecosystem})
     if comp.source_type:

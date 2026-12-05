@@ -65,6 +65,10 @@ class CheckComponent(BaseModel):
     #: built with OpenSSL or LibreSSL — configure once", but it is never
     #: counted as a present component and never gates the traffic light.
     condition: str = ""
+    #: #523: each condition its own jochwacht:condition in the LOCAL bill;
+    #: the upload carries ``condition``, their plain-text join.
+    conditions: list[str] = Field(default_factory=list, exclude=True)
+
     #: What a build directory proves (0.20, coordination 13.11.2026). LOCAL bill
     #: only, all excluded from the payload: the upload stays names, versions and
     #: own declarations unless the customer chooses otherwise. The records are

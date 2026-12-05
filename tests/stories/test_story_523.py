@@ -3,11 +3,12 @@
 A platformio.ini builds one firmware per [env:<board>]. What stands only
 in [env:<board>] sections is built for those boards only; it stood as
 required. meshtastic 093b8fd: 52 of 140 libraries only in board sections.
-Now optional, the boards as jochwacht:condition (more than five: the first
-five and the count). What stands in [env] (every board) or in a base
-section the boards extend (extends and ${…} are not resolved) stays; a
-project with one board has nothing to choose. Real cases: every *.ini of
-meshtastic; esp32-fastled (#473), FastLED only for one of two boards.
+Now optional, every board its own jochwacht:condition property
+(coordination 05.12.2026: nothing shortened, no list in one value).
+What stands in [env] (every board) or in a base section (extends and
+${…} are not resolved) stays; a project with one board has nothing to
+choose. Real cases: every *.ini of meshtastic; esp32-fastled (#473),
+FastLED only for one of two boards.
 """
 
 from __future__ import annotations
@@ -33,7 +34,9 @@ def test_meshtastic_board_libraries_are_optional(bill: Any) -> None:
         "env:radiomaster_900_bandit"
     purls = {c["purl"]: c for c in libs}
     epd = purls["pkg:github/meshtastic/GxEPD2@c7eb4c3c167cf396ef4f541cc5d4c6aa42f3c46b"]
-    assert props(epd)["jochwacht:condition"].endswith(" … (18 boards)")
+    boards = [p["value"] for p in epd["properties"] if p["name"] == "jochwacht:condition"]
+    assert len(boards) == 18 and len(set(boards)) == 18
+    assert all(b.startswith("env:") and "," not in b for b in boards)
     assert by["OneButton"]["scope"] == "required"            # [env]: every board
 
 

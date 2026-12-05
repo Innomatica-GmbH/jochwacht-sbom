@@ -40,3 +40,17 @@ def test_meshtastic_platforms_and_packages(bill: Any) -> None:
     assert by["pkg:github/earlephilhower/arduino-pico@6.1.0"]["name"] == "framework-arduinopico"
     gcc = by["pkg:generic/platformio/toolchain-gccarmnoneeabi@1.120301.0"]
     assert props(gcc)["jochwacht:not-shipped-reason"] == TOOL
+
+
+@pytest.mark.story(522)
+def test_marlin_platform_per_board_and_exact_version(bill: Any) -> None:
+    # a platform of one board carries its condition (#523); a version only
+    # where it is exact, a range stays a range
+    by = {c["purl"]: c for c in bill(FIX / "marlin_f4b698a").components}
+    idf3 = by["pkg:generic/platformio/espressif32@2.1.0"]
+    assert idf3["version"] == "2.1.0" and idf3["scope"] == "optional"
+    assert [p["value"] for p in idf3["properties"] if p["name"] == "jochwacht:condition"] == \
+        ["env:esp32_idf3"]
+    avr = by["pkg:generic/platformio/atmelavr"]
+    assert "version" not in avr
+    assert props(avr)["jochwacht:declared-range"] == "~4.0.1"

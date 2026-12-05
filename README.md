@@ -367,8 +367,8 @@ is no longer offered; with `--send` they end with a message.
   `platform_packages`: a `framework-*` ships, a `toolchain-*` or `tool-*`
   is excluded (a tool to build with).
   What stands only in `[env:<board>]` sections of a project with several
-  boards is built for those boards only (#523): optional, the boards as
-  `jochwacht:condition`; `[env]` and base sections (`extends`, `${…}` are
+  boards is built for those boards only (#523): optional, one
+  `jochwacht:condition` `env:<board>` per board, none left out; `[env]` and base sections (`extends`, `${…}` are
   not resolved) stay as they are.
   `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
