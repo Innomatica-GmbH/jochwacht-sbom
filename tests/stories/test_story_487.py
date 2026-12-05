@@ -40,7 +40,11 @@ def test_a_project_folder_called_test_app(tmp_path: Path, bill: Any) -> None:
     plain = bill(_copy("dcm4che_dd6f352", tmp_path / "app"))
     named = bill(_copy("dcm4che_dd6f352", tmp_path / "test-app"))
     assert [c["scope"] for c in named.components] == [c["scope"] for c in plain.components]
-    assert all(c["scope"] != "excluded" for c in named.components)
+    # nothing for the folder's name; the one excluded is dcm4che-test-data,
+    # an own module at <scope>test</scope> (#505)
+    assert [c["name"] for c in named.components if c["scope"] == "excluded"] == \
+        ["org.dcm4che/dcm4che-test-data"]
+    assert not [c for c in named.components if "jochwacht:excluded-folder" in props(c)]
 
 
 @pytest.mark.story(487)
