@@ -66,7 +66,10 @@ def test_without_a_git_work_tree_the_commit_is_unknown_and_said(tmp_path: Path) 
                                git=False))
     assert "version" not in comps["lwip"]
     assert comps["lwip"]["purl"] == "pkg:github/lwip-tcpip/lwip"
+    assert _props(comps["lwip"])["jochwacht:version-source"] == \
+        "the pinned commit is unknown: no git work tree or no git here"
     assert "submodule lib/lwip (pinned commit unknown)" in out
+    assert "declared only as a range" not in out  # an unknown commit is no range
 
 
 def test_a_pinned_commit_without_tag_is_the_version(tmp_path: Path) -> None:

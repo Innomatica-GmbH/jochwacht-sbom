@@ -21,9 +21,14 @@ from jochwacht_sbom.analyzer.parsers.system_libs import is_system_library
 
 # --- Regex patterns -----------------------------------------------------------
 
+#: The one rule for a name a CMake call gives (package, library, header
+#: folder): letters, digits, "-", ".", "+" and "_" (#475: eclipse-paho-mqtt-c
+#: was cut to "eclipse"). Every name pattern here and in cmake_conditions uses it.
+CMAKE_NAME = r"[A-Za-z0-9_][A-Za-z0-9_.+-]*"
+
 # find_package(OpenSSL REQUIRED) / find_host_package(CUDA ...) → "OpenSSL" / "CUDA"
 _FIND_PACKAGE = re.compile(
-    r"find_(?:host_)?package\s*\(\s*(\w+)",
+    rf"find_(?:host_)?package\s*\(\s*({CMAKE_NAME})",
     re.IGNORECASE,
 )
 
@@ -41,7 +46,7 @@ _PKG_CHECK_MODULES = re.compile(
     r"(?:pkg_(?:check_modules|search_module)|ocv_check_modules)\s*\("
     r"\s*\w+"  # variable name
     r"(?:\s+(?:REQUIRED|QUIET|IMPORTED_TARGET|NO_CMAKE_PATH|NO_CMAKE_ENVIRONMENT_PATH))*"  # flags
-    r"\s+['\"]?([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)",  # package name
+    rf"\s+['\"]?({CMAKE_NAME})",  # package name
     re.IGNORECASE,
 )
 
@@ -60,13 +65,13 @@ _SET_PKG_CONFIG_SPEC = re.compile(
 _FIND_LIBRARY = re.compile(
     r"find_library\s*\(\s*\w+"  # variable
     r"(?:\s+(?:REQUIRED|QUIET))*"  # optional flags before NAMES
-    r"\s+(?:NAMES?\s+)?(\w+)",  # library name
+    rf"\s+(?:NAMES?\s+)?({CMAKE_NAME})",  # library name
     re.IGNORECASE,
 )
 
 # check_library_exists(rt clock_gettime "" HAVE_RT)
 _CHECK_LIBRARY = re.compile(
-    r"check_library_exists\s*\(\s*(\w+)",
+    rf"check_library_exists\s*\(\s*({CMAKE_NAME})",
     re.IGNORECASE,
 )
 
@@ -95,7 +100,7 @@ _INCLUDE_CMAKE_SUBDIR = re.compile(
 # Extracts library hint from header path (e.g. va/va.h → va)
 _FIND_PATH = re.compile(
     r"find_path\s*\(\s*\w+"  # variable
-    r"\s+(?:NAMES?\s+)?([a-zA-Z0-9_]+)/",  # header directory prefix
+    rf"\s+(?:NAMES?\s+)?({CMAKE_NAME})/",  # header directory prefix
     re.IGNORECASE,
 )
 

@@ -59,8 +59,11 @@ def test_build_file_component_has_purl(tmp_path: Path) -> None:
         "cmake_minimum_required(VERSION 3.16)\nproject(fw C)\n"
         "find_package(MbedTLS 3.5 REQUIRED)\nadd_executable(fw main.c)\n", encoding="utf-8")
     comp = _bill(proj)["MbedTLS"]
-    assert comp["purl"] == "pkg:generic/MbedTLS@3.5"
-    assert comp["bom-ref"] == "pkg:generic/MbedTLS@3.5"
+    # #475: "3.5" is the minimum find_package asks for, not the version built
+    assert comp["purl"] == "pkg:generic/MbedTLS"
+    assert comp["bom-ref"] == "pkg:generic/MbedTLS"
+    assert "version" not in comp
+    assert {"name": "jochwacht:declared-range", "value": ">=3.5"} in comp["properties"]
 
 
 def test_the_upload_of_send_carries_the_purl(tmp_path: Path) -> None:

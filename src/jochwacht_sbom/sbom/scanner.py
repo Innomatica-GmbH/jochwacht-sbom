@@ -1152,8 +1152,12 @@ def scan_cmake(
     for hit in find_packages(content, ctx):
         if hit.state == "absent":
             continue  # the cache decides this branch is not built
-        version = hit.version
-        # find_package(X 1.2) declares a MINIMUM, not the linked version.
+        # find_package(X 1.2) declares a MINIMUM, not the linked version
+        # (#475: eclipse-paho-mqtt-c 1.3.14 stood as the version): it is the
+        # declared range ">=1.2", the version stays unresolved unless a
+        # configured build's cache names it.
+        version = ""
+        declared = f">={hit.version}" if hit.version else ""
         source_kind = "manifest"
         scope = ""
         condition = ""
@@ -1176,7 +1180,7 @@ def scan_cmake(
             source_kind = ""
             cache_ver = version_from_cache(hit.name, ctx)
             if cache_ver:
-                version = cache_ver
+                version, declared = cache_ver, ""
         deps.append(Dependency(
             name=hit.name,
             version=version,
@@ -1185,6 +1189,7 @@ def scan_cmake(
             source_kind=source_kind,
             condition=condition,
             scope=scope,
+            declared_range=declared,
         ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)

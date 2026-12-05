@@ -145,13 +145,15 @@ def scan_gitmodules(path: Path) -> list[object]:
             props["version-source"] = "the pinned commit; no tag on it is known here"
         else:
             version = ""
+            # no range: "commit unknown" counted as one in the run's summary
+            props["version-source"] = ("the pinned commit is unknown: no git work "
+                                       "tree or no git here")
         ref = props.get("git-tag") or sub.commit
         name, purl = _name_and_purl(sub.url, ref)
         deps.append(Dependency(
             name=name, version=version, ecosystem="github" if purl.startswith(
                 "pkg:github/") else "generic",
             purl=purl, properties=props,
-            declared_range="" if version else "commit unknown",
         ))
     logger.info("Found %d submodules in %s", len(deps), path)
     return deps
