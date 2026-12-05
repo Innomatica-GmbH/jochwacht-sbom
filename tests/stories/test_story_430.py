@@ -43,3 +43,14 @@ def test_examples_inside_the_project_stay_excluded(tmp_path: Path, bill: Any) ->
     comps = {c["name"]: c.get("scope", "required") for c in bill(root).components}
     assert comps["commons-cli/commons-cli"] == "excluded"       # examples/…/pom.xml
     assert comps["org.dcm4che/dcm4che-dict"] == "optional"
+
+
+@pytest.mark.story(430)
+def test_a_tests_folder_inside_the_project_stays_excluded(tmp_path: Path, bill: Any) -> None:
+    # the ticket's counter-check: <project>/tests/pom.xml
+    root = tmp_path / "tests" / "app"
+    shutil.copytree(DCM4CHE / "dcm4che-core", root / "dcm4che-core")
+    shutil.copytree(DCM4CHE / "dcm4che-tool", root / "tests")
+    comps = {c["name"]: c.get("scope", "required") for c in bill(root).components}
+    assert comps["commons-cli/commons-cli"] == "excluded"       # tests/pom.xml
+    assert comps["org.dcm4che/dcm4che-dict"] == "optional"
