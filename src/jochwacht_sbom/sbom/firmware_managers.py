@@ -463,6 +463,9 @@ class _PioConfig:
         return order
 
     def get(self, section: str, option: str, *, depth: int = 0) -> str | None:
+        # configparser keeps option names lower-case and so looks them up
+        # (OpenMQTTGateway: ${libraries.rfWeatherStation})
+        option = option.lower()
         for name in self.walk(section):
             if option in self.raw.get(name, {}):
                 return self.expand(self.raw[name][option], section, depth=depth)
@@ -506,8 +509,8 @@ def _multi(value: str) -> list[str]:
 #: #532: an option resolved per board
 _PIO_PER_BOARD = ("lib_deps", "platform", "platform_packages")
 #: #532: what stands in a section no board's configuration reaches
-PIO_NO_BOARD_REASON = ("PlatformIO: stands in a section no board's configuration "
-                       "reaches (extends and ${…} followed)")
+#: (coordination 05.12.2026: excluded, not shipped, not checked)
+PIO_NO_BOARD_REASON = "platformio: used by no build environment"
 
 
 #: a library in a value of Marlin's [features] or custom_marlin.* (#518)
@@ -534,7 +537,7 @@ def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
     """#532: which board builds what, extends and ${…} followed as
     PlatformIO does. What all boards build stays; what some build is
     optional with one condition per board (#523); what none reaches is
-    optional with the reason. An option not resolved for one board keeps
+    excluded with the reason. An option not resolved for one board keeps
     #523's reading for its entries (by the sections they stand in) and is
     named."""
     pio = _PioConfig(configs, complete=complete)
@@ -568,8 +571,7 @@ def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
         if reach == boards:
             continue
         if not reach:
-            dep.scope = "optional"
-            dep.properties["not-resolved-reason"] = PIO_NO_BOARD_REASON
+            dep.scope, dep.scope_reason = "excluded", PIO_NO_BOARD_REASON
             continue
         dep.conditions = sorted(reach)
         dep.scope, dep.condition = "optional", ", ".join(dep.conditions)

@@ -291,7 +291,7 @@ platform_packages =
            for d in read_platformio_ini(ini)]
     assert got == [
         # #532: [base] is reached by no board (env:a does not extend it)
-        ("atmelavr", "", "pkg:generic/platformio/atmelavr", "optional", "~4.0.1", "platformio"),
+        ("atmelavr", "", "pkg:generic/platformio/atmelavr", "excluded", "~4.0.1", "platformio"),
         ("platform-x", "1.2-3", "pkg:github/o/platform-x@1.2-3", "", "", "platformio"),
         ("framework-arduinoststm32", "2.10.1",
          "pkg:github/stm32duino/Arduino_Core_STM32@2.10.1", "", "", ""),
@@ -320,7 +320,7 @@ lib_deps = o/OnlyB@1, o/OnlyA@1
     got = {d.name: (d.scope, d.condition) for d in read_platformio_ini(ini)}
     # #532 (PlatformIO 6.2.0 says the same): every board sets its own
     # lib_deps, so [env]'s and [base]'s reach none
-    assert got["Every"] == ("optional", "") and got["Base"] == ("optional", "")
+    assert got["Every"] == ("excluded", "") and got["Base"] == ("excluded", "")
     assert got["toolchain-x"] == ("excluded", "")
     assert got["OnlyA"] == ("optional", "env:a, env:b")
     assert got["OnlyB"] == ("optional", "env:b")
@@ -353,18 +353,17 @@ extends = base, other
 [env:b]
 extends = other, base
 lib_deps = ${env.lib_deps}
-  ${this.custom_x}
-custom_x = o/ThisX@1
+  ${this.custom_X}
+custom_X = o/ThisX@1
 [env:c]
 """)
-    got = {d.name: (d.scope, d.conditions, d.properties.get("not-resolved-reason", ""))
-           for d in read_platformio_ini(ini)}
+    got = {d.name: (d.scope, d.conditions, d.scope_reason) for d in read_platformio_ini(ini)}
     assert got["Every"][:2] == ("optional", ["env:b", "env:c"])
     assert got["ThisX"][:2] == ("optional", ["env:b"])     # only through ${this.…}
     assert got["Other"][:2] == ("optional", ["env:a"])     # the last named wins
     assert (got["p2"][1], got["p1"][1], got["p0"][1]) == (["env:a"], ["env:b"], ["env:c"])
     for name in ("Common", "Base", "Unused"):              # no board reaches them
-        assert got[name] == ("optional", [], PIO_NO_BOARD_REASON), name
+        assert got[name] == ("excluded", [], PIO_NO_BOARD_REASON), name
 
 
 def test_what_is_not_resolved_stays_and_is_named(tmp_path: Path) -> None:
