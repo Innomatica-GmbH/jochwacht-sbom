@@ -327,6 +327,11 @@ def _build_part(entry: Path) -> str:
     return ""
 
 
+#: #513: what the bill says of an entry of a Gradle version catalog.
+GRADLE_CATALOG_REASON = ("Gradle version catalog: declared, its use in the build "
+                         "scripts not read")
+
+
 def _requirements_read(root: Path) -> list[str]:
     """#300: each pip requirements file read, relative, with its number."""
     out: list[str] = []
@@ -965,6 +970,11 @@ def collect_components(
             scope="excluded" if is_excluded else "optional",
             properties={"excluded-folder": src_folder} if src_folder else {},
         )
+        if pdep.detection_method == "tomllib-gradle-catalog":
+            # #513 (coordination 05.12.2026): a version catalog is a menu; what
+            # the build uses stands in its build scripts, which are not read
+            # (suite depth). A gradle.lockfile, where there is one, decides.
+            merged[key].properties["not-resolved-reason"] = GRADLE_CATALOG_REASON
 
     # Path 3a: a Buildroot BUILD DIRECTORY (0.20): Buildroot's own SBOM, the
     # delivered files and what they prove, read by the shared core. Its
