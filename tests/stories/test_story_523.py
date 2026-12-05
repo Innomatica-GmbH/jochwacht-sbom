@@ -46,3 +46,28 @@ def test_fastled_for_one_of_two_boards(bill: Any) -> None:
                  if c["name"] == "FastLED"]
     assert fastled["scope"] == "optional"
     assert props(fastled)["jochwacht:condition"] == "env:adafruit_qtpy_esp32s3_n4r2"
+
+
+@pytest.mark.story(523)
+def test_the_upload_carries_one_condition_per_board(tmp_path: Any) -> None:
+    # coordination 05.12.2026: in what goes to the cloud as well, one
+    # jochwacht:condition per board, never a joined list
+    import json
+
+    from click.testing import CliRunner
+
+    from jochwacht_sbom.cli import main
+
+    out = tmp_path / "upload.json"
+    res = CliRunner().invoke(main, [str(FIX / "meshtastic_093b8fd"), "--sbom",
+                                    str(tmp_path / "b.json"), "--output", str(out)])
+    assert out.is_file(), res.output
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    [epd] = [c for c in doc["components"]
+             if c.get("purl") == "pkg:github/meshtastic/GxEPD2@"
+                                 "c7eb4c3c167cf396ef4f541cc5d4c6aa42f3c46b"]
+    boards = [p["value"] for p in epd["properties"] if p["name"] == "jochwacht:condition"]
+    assert len(boards) == 18 and all("," not in b for b in boards)
+    every = [p["value"] for c in doc["components"] for p in c.get("properties", [])
+             if p["name"] == "jochwacht:condition" and p["value"].startswith("env:")]
+    assert every and not [v for v in every if "," in v]       # no joined list anywhere
