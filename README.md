@@ -103,8 +103,8 @@ of that name the tool did not write is left untouched (exit 1).
 The standalone Linux binary has its own SBOM — Python and every library
 bundled into it, from version 0.21.0 on: it is attached to each GitHub release
 as `jochwacht-sbom-<version>-linux-x86_64.cdx.json` and
-`jochwacht-sbom-<version>-linux-aarch64.cdx.json` (ARM build hosts, from the
-next release on), with its `.sha256`, next to the binary. A release is published only when no library of the binary and
+`jochwacht-sbom-<version>-linux-aarch64.cdx.json` (ARM build hosts, from
+0.22.0 on), with its `.sha256`, next to the binary. A release is published only when no library of the binary and
 of the locked resolution (`ci/release/runtime.txt`) has a known vulnerability
 at release time (pip-audit over the hashed locks in `ci/release/`); pip on
 your machine resolves the wheel's dependencies anew.
@@ -345,7 +345,7 @@ is no longer offered; with `--send` they end with a message.
   `packages.config`) and more,
 - **Zephyr workspaces**: the `west.yml` module manifest — every module
   with its pinned revision,
-- **ESP-IDF, PlatformIO and Arduino** (#473): `idf_component.yml` and the
+- **ESP-IDF, PlatformIO and Arduino**: `idf_component.yml` and the
   component manager's `dependencies.lock` (where it exists, it wins over the
   manifests in its folder and below), `lib_deps` in `platformio.ini` and in the files its
   `extra_configs` adds (inside its folder; Marlin's `[features]` and
@@ -361,23 +361,23 @@ is no longer offered; with `--send` they end with a message.
   that ref, never the file name; another host's archive keeps its URL as
   `download_url`. A PlatformIO component is its purl: a fork, an archive
   and the registry package of one name and version are two components.
-  The PlatformIO `platform` (#522) is a component with
+  The PlatformIO `platform` is a component with
   `jochwacht:platform` "platformio"; the framework it brings stands in its
   `platform.json`, which is not read (`jochwacht:not-resolved-reason`).
   `platform_packages`: a `framework-*` ships, a `toolchain-*` or `tool-*`
   is excluded (a tool to build with).
   What stands only in `[env:<board>]` sections of a project with several
-  boards is built for those boards only (#523): optional, one
+  boards is built for those boards only: optional, one
   `jochwacht:condition` `env:<board>` per board, none left out; what every board builds stays.
-  Which board builds what is resolved as PlatformIO does (#532): `extends`
+  Which board builds what is resolved as PlatformIO does: `extends`
   (the last named first), `[env]`, `${section.option}` and `${this.…}`,
   within `platformio.ini` and its `extra_configs`, nothing run; what no
   board reaches is excluded ("platformio: used by no build environment"). `${sysenv.…}` and a cycle are
   not resolved: those entries stay as declared, and the run names it. A
   file that is the `extra_configs` of a `platformio.ini` above it is read
   with that one. A registry package and a fork's archive of the same name
-  are two components (#519). A registry library named without its owner
-  (`Servo`) is never matched by name alone (#527): PlatformIO takes a
+  are two components. A registry library named without its owner
+  (`Servo`) is never matched by name alone: PlatformIO takes a
   framework's library of that name first. It becomes `owner/name` only in
   the boards whose install state says so (`.pio/libdeps/<env>/<lib>/.piopm`,
   `jochwacht:registry-owner-from`); elsewhere it stays with the reason and
@@ -386,13 +386,12 @@ is no longer offered; with `--send` they end with a message.
   `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
-  `require: "no"` is optional, its condition as `jochwacht:condition`
-  (#520); an ESP revision (`0.1.0~2`) is
+  `require: "no"` is optional, its condition as `jochwacht:condition`; an ESP revision (`0.1.0~2`) is
   `0.1.0` with `jochwacht:idf-component-revision` 2; the lock's
   `component_hash` (a hash over the component's files, no checksum of a
-  file) is `jochwacht:idf-component-hash` (#524), the component counts as
+  file) is `jochwacht:idf-component-hash`, the component counts as
   without a checksum,
-- **copied libraries** (#476): cJSON, sqlite (amalgamation), mbedTLS, lwIP,
+- **copied libraries**: cJSON, sqlite (amalgamation), mbedTLS, lwIP,
   paho.mqtt.c and paho.mqtt.embedded-c copied into the tree (also inside
   `vendor/`) are components with the version their own files state, and
   where (`jochwacht:version-source`, e.g. "from header cJSON/cJSON.h:82-84").
@@ -407,8 +406,8 @@ is no longer offered; with `--send` they end with a message.
   in your image) resp. `legal-info/manifest.csv`. The recipe source
   tree only says what *could* be built, so the build output is what
   counts,
-- **Yocto layers, Buildroot external trees, OpenWrt packages, declared**
-  (#525): without build output their own recipes and packages are named
+- **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
+  without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the
   build decides what the image holds; use the build system's SBOM (Yocto
   `INHERIT += "create-spdx"`, Buildroot `make show-info |
@@ -422,7 +421,7 @@ is no longer offered; with `--send` they end with a message.
   `PKG_SOURCE_VERSION` is its `jochwacht:git-commit`. A `.bbappend`
   is named as `yocto-bbappend` in "no reader for". The build output, when
   it is there, replaces a recipe of the same name,
-- **unpacked Debian and Alpine images** (#370): run the tool in the image's
+- **unpacked Debian and Alpine images**: run the tool in the image's
   root (for a container: `docker export <container> | tar -x -C rootfs`).
   It reads the installed packages of `var/lib/dpkg/status` resp.
   `lib/apk/db/installed`, each with its release and source package, for
@@ -442,8 +441,8 @@ directories are never scanned. Project-specific excludes go into a
 committed `.jochwachtignore` at the project root — one glob pattern per
 line, `#` comments.
 
-**Quality rules** (v0.6.0): component identity is (name, version,
-ecosystem) — nested second versions of one package are kept as own rows
+**Quality rules**: component identity is (name, version,
+ecosystem), for PlatformIO the purl — nested second versions of one package are kept as own rows
 (the older nested version is often the vulnerable one); build tools and
 system libraries (`Doxygen`, `-lanl`, `find_package(Git)`, …) are
 dropped via a curated 950-name skip list — your own `jochwacht-deps.yaml`
@@ -484,8 +483,10 @@ readable is found but markers of a known-but-unread build system are
 (Bazel, SCons, Keil, IAR, Swift PM, a Yocto `.bbappend`, …), the run keeps
 exit code 2, names the markers by label and count (`bazel (2), keil (1)`),
 and writes the same file with `"kind": "unsupported_build"` — labels and
-counts only, no file names. Next to a build system it does read, an unread
-one is named in a dim line and no file is written. Developers who want the
+counts only, no file names. Next to a build system it does read, the bill is
+written and the last line says it is incomplete ("Bill incomplete: build
+files this collector has no reader for … bazel (2)"); no diagnosis file is
+written. Developers who want the
 plain traceback set `JOCHWACHT_SBOM_TRACEBACK=1` (the pre-rename
 `JOCHWACHT_SBOM_TRACEBACK` is still read, so existing setups keep working).
 
