@@ -95,10 +95,25 @@ def copied_components(path: Path, *, max_depth: int = 5) -> list[Any]:
     """The copied libraries of the list in *path* as components (#476),
     with the version their files state."""
     from jochwacht_sbom.sbom import copied
+    from jochwacht_sbom.sbom.scanner import material_folder, project_roots
 
     root = path.resolve()
-    return [copied.component(folder, root, lib)
-            for folder, lib in _survey(path, max_depth)[1]]
+    roots = project_roots(path)
+    out = []
+    for folder, lib in _survey(path, max_depth)[1]:
+        dep = copied.component(folder, root, lib)
+        # Every component carries a scope (Befund 81), a copy too: under
+        # test/example material (coz benchmarks/sqlite) excluded with the
+        # folder that decided it, as the walk marks what it finds (#487);
+        # otherwise the conservative "required".
+        where = material_folder(folder, path, roots)
+        if where:
+            dep.scope = "excluded"
+            dep.properties["excluded-folder"] = where
+        else:
+            dep.scope = "required"
+        out.append(dep)
+    return out
 
 
 def _survey(path: Path, max_depth: int) -> tuple[list[str], list[tuple[Path, Any]]]:
