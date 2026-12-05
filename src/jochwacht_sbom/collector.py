@@ -720,7 +720,8 @@ def collect_components(
     def _add_conditional(name: str, version: str, ecosystem: str,
                          condition: str, tier: int,
                          properties: dict[str, str] | None = None,
-                         purl: str = "", declared_range: str = "") -> None:
+                         purl: str = "", declared_range: str = "",
+                         conditions: list[str] | None = None) -> None:
         # #520: a purl tells components apart; the normalised name alone
         # made esp-box-3 one with esp-box (a version suffix is cut off)
         ckey = purl or normalize_dep_name(name)
@@ -731,6 +732,7 @@ def collect_components(
         conditional_comps.append(CheckComponent(
             name=name, version=version, ecosystem=ecosystem,
             local_purl=purl, declared_range=declared_range,
+            conditions=list(conditions or []),
             source_type="conditional", tier=tier, confidence=0.0,
             # CycloneDX "optional" heisst genau das: kann im Produkt sein,
             # muss aber nicht (Befund 81 Nachtrag). Der leere Scope war die
@@ -787,7 +789,8 @@ def collect_components(
         if dep.condition:
             _add_conditional(dep.name, dep.version, dep.ecosystem,
                              dep.condition, _LOCKFILE_TIER, dep.properties,
-                             purl=dep.purl or "", declared_range=dep.declared_range or "")
+                             purl=dep.purl or "", declared_range=dep.declared_range or "",
+                             conditions=dep.conditions)
             continue
         key = (_identity(dep.name), dep.version)
         if dep.ecosystem in PURL_IDENTITY and dep.purl:

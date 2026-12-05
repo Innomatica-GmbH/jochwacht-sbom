@@ -172,6 +172,10 @@ class Dependency(BaseModel):
     #: entry must never be reported as confirmed — the customer decides
     #: which backend they build. Empty for unconditional dependencies.
     condition: str = ""
+    #: #523: several conditions, each its own jochwacht:condition in the bill
+    #: (a PlatformIO library for some boards: env:<board> each); then
+    #: ``condition`` is their plain-text join, for the run and the upload.
+    conditions: list[str] = Field(default_factory=list)
 
     # ------------------------------------------------------------------
     # BSI TR-03183-2 v2.1.0 metadata (all optional, populated on demand)
