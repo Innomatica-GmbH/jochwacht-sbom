@@ -405,7 +405,8 @@ is no longer offered; with `--send` they end with a message.
   version, nothing is resolved or run. An image recipe and a package group
   are no component; a Buildroot package with `SITE_METHOD = local` is the
   project's own source. A defconfig that sets `BR2_PACKAGE_<NAME>=y` is
-  its `jochwacht:condition` (`defconfig <name>`, one each). A `.bbappend`
+  its `jochwacht:condition` (`defconfig <name>`, one each). An OpenWrt git source's
+  `PKG_SOURCE_VERSION` is its `jochwacht:git-commit`. A `.bbappend`
   is named as `yocto-bbappend` in "no reader for". The build output, when
   it is there, replaces a recipe of the same name,
 - **unpacked Debian and Alpine images** (#370): run the tool in the image's
