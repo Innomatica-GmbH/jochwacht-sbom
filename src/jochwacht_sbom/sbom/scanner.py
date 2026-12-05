@@ -1309,13 +1309,24 @@ def _fetches(content: str) -> list[Dependency]:
     ) for decl in fetch_content_declarations(content)]
 
 
+#: #541 (coordination 05.12.2026): a module's function may serve tests
+#: only (vowpal_wabbit fetches googletest in cmake/VowpalWabbitUtils.cmake);
+#: which calls it is not read. No name list decides.
+CMAKE_MODULE_FETCH_REASON = "fetched in a CMake module; test-only use not determined"
+
+
 def scan_cmake_fetches(path: Path) -> list[Dependency]:
-    """The fetches of a ``*.cmake`` module (#474)."""
+    """The fetches of a ``*.cmake`` module (#474): optional, with the reason
+    that its use is not determined (#541)."""
     try:
-        return _fetches(path.read_text(encoding="utf-8"))
+        deps = _fetches(path.read_text(encoding="utf-8"))
     except OSError as exc:
         logger.warning("Failed to read %s: %s", path, exc)
         return []
+    for dep in deps:
+        dep.scope = "optional"
+        dep.properties["not-resolved-reason"] = CMAKE_MODULE_FETCH_REASON
+    return deps
 
 
 def scan_cmake(
