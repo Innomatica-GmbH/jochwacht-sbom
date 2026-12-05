@@ -35,6 +35,10 @@ YOCTO_REASON = (
     "Yocto recipe of a layer: declared, not resolved (whether the image holds it, and "
     "in which version, the build decides); use the build system's SBOM: "
     'INHERIT += "create-spdx", or run this tool in the build directory')
+#: #537: beside a Yocto build whose image's packages are unknown
+YOCTO_IMAGE_UNKNOWN_REASON = (
+    "Yocto recipe: image not determined (the build's image manifest is missing), "
+    "declared, not resolved; use the build system's SBOM: INHERIT += \"create-spdx\"")
 BUILDROOT_REASON = (
     "Buildroot package of an external tree: declared, not resolved (whether the image "
     "holds it the configuration decides); use the build system's SBOM: "
