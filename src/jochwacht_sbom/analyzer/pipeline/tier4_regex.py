@@ -34,7 +34,6 @@ _ECO_MAP: dict[str, str] = {
     "cargo": "cargo",
     "go": "golang",
     "python": "pypi",
-    "npm": "npm",
 }
 
 # C/C++ file types where whitelist filtering should be applied.

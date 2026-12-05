@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-from jochwacht_sbom.analyzer.parsers import npm as npm_parser
 from jochwacht_sbom.analyzer.pipeline.tier2_structured import PackageJsonParser
 
 
@@ -38,12 +37,6 @@ class TestPointersIntoTheOwnTree:
         f = _manifest(tmp_path, {"@acme/lib": spec, "lodash": "^4.17.21"})
         names = {d.name for d in PackageJsonParser().scan("npm", f, tmp_path).dependencies}
         assert names == {"lodash"}
-
-    def test_the_fallback_parser_agrees(self) -> None:
-        content = json.dumps({"dependencies": {
-            "@acme/lib": "workspace:^", "other": "link:../o", "lodash": "^4.17.21",
-        }})
-        assert npm_parser.parse(content) == ["lodash"]
 
     def test_the_run_says_how_many_it_left_out(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture,
@@ -75,11 +68,20 @@ class TestFileIsDecidedByLooking:
         names = {d.name for d in PackageJsonParser().scan("npm", f, tmp_path).dependencies}
         assert names == {"foo"}
 
-    def test_the_fallback_keeps_every_file_entry(self) -> None:
-        # No path to look at: it keeps both rather than guessing one away.
-        content = json.dumps({"dependencies": {"foo": "file:./vendor/foo.tgz",
-                                               "bar": "file:./bar"}})
-        assert npm_parser.parse(content) == ["bar", "foo"]
+    def test_no_fallback_brings_an_own_folder_back(self, tmp_path: Path) -> None:
+        # #496: the regex fallback for package.json had no path and gave back
+        # the own file: folders tier 2 dropped (vite: 117 own playground
+        # packages); over 350 real package.json it added nothing else and is
+        # gone (suite first, synced)
+        from jochwacht_sbom.analyzer.pipeline import run_pipeline
+
+        (tmp_path / "shared-lib").mkdir()
+        (tmp_path / "vendor").mkdir()
+        (tmp_path / "vendor" / "foo-1.2.3.tgz").write_bytes(b"x")
+        f = _manifest(tmp_path, {"shared-lib": "file:./shared-lib",
+                                 "foo": "file:./vendor/foo-1.2.3.tgz", "lodash": "^4.17.21"})
+        deps, *_ = run_pipeline(tmp_path, [(f, "npm")], enabled_tiers={2, 3, 4})
+        assert {d.name for d in deps} == {"foo", "lodash"}
 
 
 def test_ordinary_ranges_are_untouched(tmp_path: Path) -> None:
