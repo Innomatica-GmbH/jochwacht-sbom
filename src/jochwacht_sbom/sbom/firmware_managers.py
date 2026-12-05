@@ -386,6 +386,24 @@ def _pio_platform(value: str, *, package: bool) -> Dependency | None:
     return dep
 
 
+#: #523: at most so many boards are named in a condition, then a count
+_BOARDS_NAMED = 5
+
+
+def _per_board(dep: Dependency, sections: set[str]) -> None:
+    """#523: what stands only in [env:<board>] sections is built for those
+    boards only: optional, the boards as the condition. What stands in
+    [env] (every board) or in another section (a base the boards extend,
+    not resolved here) stays as it is; so does what does not ship."""
+    if dep.scope == "excluded" or not all(s.startswith("env:") for s in sections):
+        return
+    names = sorted(sections)
+    shown = ", ".join(names[:_BOARDS_NAMED])
+    if len(names) > _BOARDS_NAMED:
+        shown += f" … ({len(names)} boards)"
+    dep.scope, dep.condition = "optional", shown
+
+
 #: a library in a value of Marlin's [features] or custom_marlin.* (#518)
 _FEATURE_LIBRARY = re.compile(r"@|=\s*https?://")
 
@@ -397,26 +415,34 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
     if parser is None:
         return []
     out: list[Dependency] = []
-    seen: set[str] = set()
+    seen: dict[str, Dependency] = {}
+    sections_of: dict[str, set[str]] = {}       # #523: where each one stands
+    boards: set[str] = set()
+
+    def take(dep: Dependency | None, section: str) -> None:
+        if dep is None:
+            return
+        key = dep.purl or dep.name
+        if key not in seen:
+            seen[key] = dep
+            out.append(dep)
+        sections_of.setdefault(key, set()).add(section)
+
     for source, config in [(path, parser), *(
             (f, _pio_parser(f)) for f in _extra_configs(path, parser))]:
         if config is None:
             continue
         for section in config.sections():
+            if section.startswith("env:"):
+                boards.add(section)
             value = config.get(section, "lib_deps", fallback="")
             for line in value.replace(",", "\n").splitlines():
-                dep = _pio_entry(line)
-                if dep is not None and (dep.purl or dep.name) not in seen:
-                    seen.add(dep.purl or dep.name)
-                    out.append(dep)
+                take(_pio_entry(line), section)
             # #522: the platform and its packages (frameworks, toolchains)
             for key, package in (("platform", False), ("platform_packages", True)):
                 value = config.get(section, key, fallback="")
                 for line in value.replace(",", "\n").splitlines():
-                    dep = _pio_platform(line.split(" #")[0], package=package)
-                    if dep is not None and (dep.purl or dep.name) not in seen:
-                        seen.add(dep.purl or dep.name)
-                        out.append(dep)
+                    take(_pio_platform(line.split(" #")[0], package=package), section)
         # Marlin: [features] and custom_marlin.<OPTION> map an option of the
         # firmware's configuration to libraries; a pre: script picks them
         picked = sum(1 for section in config.sections()
@@ -427,6 +453,9 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
             _not_understood(source, f"{picked} {'entry' if picked == 1 else 'entries'} "
                                     "([features], custom_*) name libraries a build script "
                                     "picks per configuration, not read")
+    if len(boards) > 1:
+        for key, dep in seen.items():
+            _per_board(dep, sections_of[key])
     logger.info("Found %d libraries in %s", len(out), path)
     return out
 

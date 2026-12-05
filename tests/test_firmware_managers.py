@@ -296,3 +296,29 @@ platform_packages =
          "pkg:generic/platformio/toolchain-gccarmnoneeabi@1.120301.0", "excluded", "", ""),
         ("tool-stm32duino", "", "pkg:generic/platformio/tool-stm32duino", "excluded", "", ""),
     ]
+
+
+def test_board_sections_make_optional(tmp_path: Path) -> None:
+    # #523
+    many = "\n".join(f"[env:b{i}]\nlib_deps = o/Many@1\n" for i in range(7))
+    ini = _write(tmp_path, "platformio.ini", f"""
+[env]
+lib_deps = o/Every@1
+[base]
+lib_deps = o/Base@1
+platform_packages = platformio/toolchain-x@1
+[env:a]
+extends = base
+lib_deps = o/OnlyA@1
+[env:b]
+lib_deps = o/OnlyB@1, o/OnlyA@1
+{many}
+""")
+    got = {d.name: (d.scope, d.condition) for d in read_platformio_ini(ini)}
+    assert got["Every"] == ("", "") and got["Base"] == ("", "")
+    assert got["toolchain-x"] == ("excluded", "")
+    assert got["OnlyA"] == ("optional", "env:a, env:b")
+    assert got["OnlyB"] == ("optional", "env:b")
+    assert got["Many"] == ("optional", "env:b0, env:b1, env:b2, env:b3, env:b4 … (7 boards)")
+    one = _write(tmp_path / "one", "platformio.ini", "[env:only]\nlib_deps = o/L@1\n")
+    assert [(d.scope, d.condition) for d in read_platformio_ini(one)] == [("", "")]

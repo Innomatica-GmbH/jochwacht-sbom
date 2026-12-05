@@ -1,0 +1,45 @@
+"""#523: a PlatformIO library for some boards only is optional.
+
+A platformio.ini builds one firmware per [env:<board>]. What stands only
+in [env:<board>] sections is built for those boards only; it stood as
+required. meshtastic 093b8fd: 52 of 140 libraries only in board sections.
+Now optional, the boards as jochwacht:condition (more than five: the first
+five and the count). What stands in [env] (every board) or in a base
+section the boards extend (extends and ${…} are not resolved) stays; a
+project with one board has nothing to choose. Real cases: every *.ini of
+meshtastic; esp32-fastled (#473), FastLED only for one of two boards.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+import pytest
+from storykit import FIX, props
+
+
+def _libraries(comps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [c for c in comps if "jochwacht:platform" not in props(c)
+            and not c["name"].startswith(("framework-", "toolchain-", "tool-"))]
+
+
+@pytest.mark.story(523)
+def test_meshtastic_board_libraries_are_optional(bill: Any) -> None:
+    libs = _libraries(bill(FIX / "meshtastic_093b8fd").components)
+    assert Counter(c["scope"] for c in libs) == Counter({"required": 88, "optional": 52})
+    by = {c["name"]: c for c in libs}
+    assert props(by["STK8xxx-Accelerometer"])["jochwacht:condition"] == \
+        "env:radiomaster_900_bandit"
+    purls = {c["purl"]: c for c in libs}
+    epd = purls["pkg:github/meshtastic/GxEPD2@c7eb4c3c167cf396ef4f541cc5d4c6aa42f3c46b"]
+    assert props(epd)["jochwacht:condition"].endswith(" … (18 boards)")
+    assert by["OneButton"]["scope"] == "required"            # [env]: every board
+
+
+@pytest.mark.story(523)
+def test_fastled_for_one_of_two_boards(bill: Any) -> None:
+    [fastled] = [c for c in bill(FIX / "esp32_fastled_webserver_3013f86").components
+                 if c["name"] == "FastLED"]
+    assert fastled["scope"] == "optional"
+    assert props(fastled)["jochwacht:condition"] == "env:adafruit_qtpy_esp32s3_n4r2"
