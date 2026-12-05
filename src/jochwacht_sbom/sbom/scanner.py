@@ -1088,9 +1088,20 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
         _not_understood(path, f"top level is {type(data).__name__}, not an object")
         return deps
 
+    # #507: "develop" is what `pipenv install --dev` adds; what stands in
+    # "default" too ships (pipenv: 77 of 85 only in develop were required)
+    shipped: set[str] = set()
     for section in ("default", "develop"):
-        for name, info in data.get(section, {}).items():
-            version = info.get("version", "").lstrip("=")
+        entries = data.get(section)
+        for name, info in (entries.items() if isinstance(entries, dict) else []):
+            if not isinstance(info, dict):
+                continue
+            version = str(info.get("version", "")).lstrip("=")
+            key = _normalise_package_name(name)
+            if section == "default":
+                shipped.add(key)
+            elif key in shipped:
+                continue
             if name and version:
                 dep = Dependency(
                     name=name,
@@ -1098,6 +1109,9 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
                     ecosystem="pypi",
                     purl=_make_purl("pypi", name, version),
                 )
+                if section == "develop":
+                    dep.scope = "excluded"
+                    dep.scope_reason = "Pipfile.lock develop: development only, not shipped"
                 # Pipfile.lock names no files: one checksum is the package's,
                 # several are per file.
                 hashes = info.get("hashes")
