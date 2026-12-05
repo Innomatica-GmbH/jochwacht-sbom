@@ -3523,6 +3523,13 @@ def scan_directory(
                 all_deps.extend(_read_with(
                     scanner_key, filename, scan_west_manifest, filepath, root=tree_root,
                 ))
+            elif scanner_key == "platformio_ini":
+                # #532: an extra_configs file of a platformio.ini above it
+                # is read with that one
+                all_deps.extend(_read_with(
+                    scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
+                    root=tree_root,
+                ))
             elif scanner_key == "idf_manifest":
                 # a dependencies.lock above it wins (#473)
                 all_deps.extend(_read_with(
@@ -3877,6 +3884,18 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
 _SCOPE_RANK = {"excluded": 0, "optional": 1, "required": 2, "": 2}
 
 
+def _lock_identity(dep: Dependency) -> str:
+    """What a constraint and a resolved entry must share to be one package:
+    the name, or — where the purl is the identity (#519) — the purl without
+    its version. Marlin: framework-arduinoststm32@~4.20600.231001 (the
+    registry) and framework-arduinoststm32@https://…/Arduino_Core_STM32/…
+    (a fork) are two; by name the registry one was dropped."""
+    if dep.ecosystem in PURL_IDENTITY and dep.purl:
+        base = dep.purl.split("?", 1)[0].split("#", 1)[0]
+        return "purl:" + (base.rsplit("@", 1)[0] if "@" in base else base)
+    return dep.name.lower().replace("_", "-")
+
+
 def prefer_locked(deps: list[Dependency]) -> list[Dependency]:
     """Drop manifest-constraint entries shadowed by a resolved version.
 
@@ -3886,18 +3905,11 @@ def prefer_locked(deps: list[Dependency]) -> list[Dependency]:
     Manifest entries without any resolved counterpart are kept (a
     manifest-only project still gets its best-effort versions).
     """
-    resolved_names = {
-        dep.name.lower().replace("_", "-")
-        for dep in deps
-        if dep.source_kind != "manifest"
-    }
+    resolved_names = {_lock_identity(dep) for dep in deps if dep.source_kind != "manifest"}
     kept: list[Dependency] = []
     dropped = 0
     for dep in deps:
-        if (
-            dep.source_kind == "manifest"
-            and dep.name.lower().replace("_", "-") in resolved_names
-        ):
+        if dep.source_kind == "manifest" and _lock_identity(dep) in resolved_names:
             dropped += 1
             continue
         kept.append(dep)

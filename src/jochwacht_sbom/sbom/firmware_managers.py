@@ -337,7 +337,8 @@ def _pio_parser(path: Path) -> configparser.ConfigParser | None:
     return parser
 
 
-def _extra_configs(path: Path, parser: configparser.ConfigParser) -> list[Path]:
+def _extra_configs(path: Path, parser: configparser.ConfigParser, *,
+                   quiet: bool = False) -> list[Path]:
     """The files ``[platformio] extra_configs`` adds to *path* (#518), globs
     expanded, in their folder and below only. Marlin keeps every
     ``lib_deps`` there (ini/*.ini); unread, the run said no third-party
@@ -350,7 +351,8 @@ def _extra_configs(path: Path, parser: configparser.ConfigParser) -> list[Path]:
         if not pattern or pattern.startswith(("#", ";")):
             continue
         if Path(pattern).is_absolute() or ".." in Path(pattern).parts or "${" in pattern:
-            _not_understood(path, f"extra_configs {pattern}: outside its folder, not read")
+            if not quiet:
+                _not_understood(path, f"extra_configs {pattern}: outside its folder, not read")
             continue
         for found in sorted(path.parent.glob(pattern)):
             if found.is_file() and found.resolve().is_relative_to(folder) \
@@ -409,19 +411,232 @@ def _per_board(dep: Dependency, sections: set[str]) -> None:
     dep.scope, dep.condition = "optional", ", ".join(dep.conditions)
 
 
+class _UnresolvedError(Exception):
+    """A value of platformio.ini this reader does not resolve statically."""
+
+
+#: ${section.option}, as PlatformIO's ProjectConfigBase.VARTPL_RE
+_PIO_VAR = re.compile(r"\$\{(?:([^\.\}\()]+)\.)?([^\}]+)\}")
+_PIO_MAX_STEPS = 10_000
+
+
+class _PioConfig:
+    """platformio.ini and its extra_configs as PlatformIO resolves them
+    (#532), read only: a later file sets an option anew; an option of
+    [env:X] comes from X, then what it extends — the last named first,
+    each with its own extends — then [env]; ${section.option} and
+    ${this.option} are followed. ${sysenv.*} (the environment), a cycle and
+    a section or option that is not there are not resolved: _UnresolvedError.
+    Model: platformio-core project/config.py (walk_options, getraw,
+    _re_interpolation_handler)."""
+
+    def __init__(self, configs: list[configparser.ConfigParser], *,
+                 complete: bool = True) -> None:
+        #: every extra_configs file read: a section that is not there is not
+        #: there (PlatformIO skips it); else it may stand in an unread one
+        self.complete = complete
+        self.raw: dict[str, dict[str, str]] = {}
+        for config in configs:
+            for section in config.sections():
+                self.raw.setdefault(section, {}).update(
+                    {k: v for k, v in config.items(section)})
+
+    def walk(self, root: str) -> list[str]:
+        queue: list[tuple[str, tuple[str, ...]]] = [("env", ()), (root, ())] \
+            if root.startswith("env:") else [(root, ())]
+        order: list[str] = []
+        while queue:
+            if len(order) > _PIO_MAX_STEPS:
+                raise _UnresolvedError(f"[{root}]: extends too deep")
+            section, chain = queue.pop()
+            if section in chain:
+                raise _UnresolvedError(f"[{root}]: extends cycle "
+                                  f"{' → '.join((*chain, section))}")
+            order.append(section)
+            if section not in self.raw:
+                if section != "env" and not self.complete:
+                    raise _UnresolvedError(f"[{root}]: extends [{section}], which may "
+                                           f"stand in an extra_configs file not read")
+                continue                     # as PlatformIO: skipped
+            extends = self.raw[section].get("extends", "")
+            queue.extend((name, (*chain, section)) for name in _multi(extends))
+        return order
+
+    def get(self, section: str, option: str, *, depth: int = 0) -> str | None:
+        for name in self.walk(section):
+            if option in self.raw.get(name, {}):
+                return self.expand(self.raw[name][option], section, depth=depth)
+        return None
+
+    def expand(self, value: str, section: str, *, depth: int = 0) -> str:
+        if "${" not in value:
+            return value
+        if depth > 50:
+            raise _UnresolvedError(f"[{section}]: ${{…}} nested too deep")
+
+        def one(match: re.Match[str]) -> str:
+            ref, option = match.group(1), match.group(2)
+            if ref is None:
+                return match.group(0)            # a built-in or SCons variable
+            if ref == "sysenv":
+                raise _UnresolvedError(f"[{section}]: ${{sysenv.{option}}} is the environment")
+            target = section if ref == "this" else ref
+            if ref == "this" and option == "__env__":
+                return section[4:] if section.startswith("env:") else match.group(0)
+            found = self.get(target, option, depth=depth + 1)
+            if found is None:
+                raise _UnresolvedError(f"[{section}]: ${{{ref}.{option}}}, no such option")
+            return found
+
+        return _PIO_VAR.sub(one, value)
+
+
+def _multi(value: str) -> list[str]:
+    """PlatformIO's parse_multi_values: lines, or ", " in one line."""
+    items = value.split("\n" if "\n" in value else ", ")
+    out = []
+    for item in items:
+        item = item.strip()
+        if not item or item.startswith((";", "#")):
+            continue
+        out.append(re.sub(r"\s+;.*$", "", item).strip())
+    return out
+
+
+#: #532: an option resolved per board
+_PIO_PER_BOARD = ("lib_deps", "platform", "platform_packages")
+#: #532: what stands in a section no board's configuration reaches
+PIO_NO_BOARD_REASON = ("PlatformIO: stands in a section no board's configuration "
+                       "reaches (extends and ${…} followed)")
+
+
 #: a library in a value of Marlin's [features] or custom_marlin.* (#518)
 _FEATURE_LIBRARY = re.compile(r"@|=\s*https?://")
 
 
-def read_platformio_ini(path: Path) -> list[Dependency]:
+def _pio_option(option: str, value: str) -> list[Dependency]:
+    """The entries of one lib_deps / platform / platform_packages value."""
+    out: list[Dependency] = []
+    for line in value.replace(",", "\n").splitlines():
+        if option == "lib_deps":
+            dep = _pio_entry(line)
+        else:   # #522: the platform and its packages (frameworks, toolchains)
+            dep = _pio_platform(line.split(" #")[0], package=option == "platform_packages")
+        if dep is not None:
+            out.append(dep)
+    return out
+
+
+def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
+                    boards: set[str], seen: dict[str, Dependency],
+                    sections_of: dict[str, set[str]], take: Any,
+                    option_of: dict[str, str], *, complete: bool) -> None:
+    """#532: which board builds what, extends and ${…} followed as
+    PlatformIO does. What all boards build stays; what some build is
+    optional with one condition per board (#523); what none reaches is
+    optional with the reason. An option not resolved for one board keeps
+    #523's reading for its entries (by the sections they stand in) and is
+    named."""
+    pio = _PioConfig(configs, complete=complete)
+    built: dict[str, set[str]] = {}
+    unresolved: dict[str, list[str]] = {}
+    for board in sorted(boards):
+        for option in _PIO_PER_BOARD:
+            try:
+                value = pio.get(board, option) or ""
+            except _UnresolvedError as exc:
+                unresolved.setdefault(option, []).append(str(exc))
+                continue
+            for dep in _pio_option(option, value):
+                key = dep.purl or dep.name
+                if key not in seen:
+                    take(dep, board)
+                    option_of.setdefault(key, option)
+                built.setdefault(key, set()).add(board)
+    for option, why in unresolved.items():
+        _not_understood(path, f"{option} of {len(why)} board(s) not resolved ({why[0]}"
+                              f"{' …' if len(why) > 1 else ''}), their entries stay as "
+                              f"declared")
+    for key, dep in seen.items():
+        if dep.scope == "excluded":
+            continue
+        if option_of.get(key) in unresolved:
+            if len(boards) > 1:
+                _per_board(dep, sections_of[key])
+            continue
+        reach = built.get(key, set())
+        if reach == boards:
+            continue
+        if not reach:
+            dep.scope = "optional"
+            dep.properties["not-resolved-reason"] = PIO_NO_BOARD_REASON
+            continue
+        dep.conditions = sorted(reach)
+        dep.scope, dep.condition = "optional", ", ".join(dep.conditions)
+
+
+def _extra_configs_all_inside(parser: configparser.ConfigParser) -> bool:
+    """Whether no extra_configs pattern was left out as outside (#518)."""
+    for pattern in parser.get("platformio", "extra_configs", fallback="").replace(
+            ",", "\n").splitlines():
+        pattern = pattern.strip()
+        if pattern and not pattern.startswith(("#", ";")) and (
+                Path(pattern).is_absolute() or ".." in Path(pattern).parts
+                or "${" in pattern):
+            return False
+    return True
+
+
+def _read_with_project_above(path: Path, root: Path | None) -> Path | None:
+    """#532: the platformio.ini above *path*, inside *root*, whose
+    extra_configs take *path* in (meshtastic: variants/*/*/platformio.ini).
+    Alone, *path* lacks the sections its boards extend."""
+    if root is None:
+        return None
+    me, top = path.resolve(), root.resolve()
+    for folder in me.parent.parents:
+        if not folder.is_relative_to(top):
+            return None
+        above = folder / "platformio.ini"
+        if above.is_file() and me in _taken_in(above):
+            return above
+    return None
+
+
+#: #532: the extra_configs files of a platformio.ini, by its path and state
+#: (meshtastic: 206 variant files ask the same root; read once, not 206 times)
+_TAKEN_IN: dict[tuple[str, int, int], frozenset[Path]] = {}
+
+
+def _taken_in(path: Path) -> frozenset[Path]:
+    try:
+        st = path.stat()
+    except OSError:
+        return frozenset()
+    key = (str(path.resolve()), st.st_mtime_ns, st.st_size)
+    if key not in _TAKEN_IN:
+        if len(_TAKEN_IN) > 256:
+            _TAKEN_IN.clear()
+        parser = _pio_parser(path)
+        _TAKEN_IN[key] = frozenset() if parser is None else frozenset(
+            f.resolve() for f in _extra_configs(path, parser, quiet=True))
+    return _TAKEN_IN[key]
+
+
+def read_platformio_ini(path: Path, root: Path | None = None) -> list[Dependency]:
     """``lib_deps`` of every section of a ``platformio.ini`` and of the files
     its ``extra_configs`` add (#518)."""
+    above = _read_with_project_above(path, root)
+    if above is not None:
+        logger.info("%s is read with %s (extra_configs)", path, above)
+        return []
     parser = _pio_parser(path)
     if parser is None:
         return []
     out: list[Dependency] = []
     seen: dict[str, Dependency] = {}
     sections_of: dict[str, set[str]] = {}       # #523: where each one stands
+    option_of: dict[str, str] = {}              # #532: lib_deps, platform …
     boards: set[str] = set()
 
     def take(dep: Dependency | None, section: str) -> None:
@@ -437,21 +652,21 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
             seen[key].declared_range = dep.declared_range
         sections_of.setdefault(key, set()).add(section)
 
+    configs: list[configparser.ConfigParser] = []
+    complete = _extra_configs_all_inside(parser)
     for source, config in [(path, parser), *(
             (f, _pio_parser(f)) for f in _extra_configs(path, parser))]:
         if config is None:
+            complete = False
             continue
+        configs.append(config)
         for section in config.sections():
             if section.startswith("env:"):
                 boards.add(section)
-            value = config.get(section, "lib_deps", fallback="")
-            for line in value.replace(",", "\n").splitlines():
-                take(_pio_entry(line), section)
-            # #522: the platform and its packages (frameworks, toolchains)
-            for key, package in (("platform", False), ("platform_packages", True)):
-                value = config.get(section, key, fallback="")
-                for line in value.replace(",", "\n").splitlines():
-                    take(_pio_platform(line.split(" #")[0], package=package), section)
+            for option in _PIO_PER_BOARD:
+                for dep in _pio_option(option, config.get(section, option, fallback="")):
+                    take(dep, section)
+                    option_of.setdefault(dep.purl or dep.name, option)
         # Marlin: [features] and custom_marlin.<OPTION> map an option of the
         # firmware's configuration to libraries; a pre: script picks them
         picked = sum(1 for section in config.sections()
@@ -462,9 +677,9 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
             _not_understood(source, f"{picked} {'entry' if picked == 1 else 'entries'} "
                                     "([features], custom_*) name libraries a build script "
                                     "picks per configuration, not read")
-    if len(boards) > 1:
-        for key, dep in seen.items():
-            _per_board(dep, sections_of[key])
+    if boards:
+        _resolve_boards(path, configs, boards, seen, sections_of, take, option_of,
+                        complete=complete)
     logger.info("Found %d libraries in %s", len(out), path)
     return out
 

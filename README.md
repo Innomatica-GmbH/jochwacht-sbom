@@ -368,8 +368,15 @@ is no longer offered; with `--send` they end with a message.
   is excluded (a tool to build with).
   What stands only in `[env:<board>]` sections of a project with several
   boards is built for those boards only (#523): optional, one
-  `jochwacht:condition` `env:<board>` per board, none left out; `[env]` and base sections (`extends`, `${…}` are
-  not resolved) stay as they are.
+  `jochwacht:condition` `env:<board>` per board, none left out; what every board builds stays.
+  Which board builds what is resolved as PlatformIO does (#532): `extends`
+  (the last named first), `[env]`, `${section.option}` and `${this.…}`,
+  within `platformio.ini` and its `extra_configs`, nothing run; what no
+  board reaches is optional with that reason. `${sysenv.…}` and a cycle are
+  not resolved: those entries stay as declared, and the run names it. A
+  file that is the `extra_configs` of a `platformio.ini` above it is read
+  with that one. A registry package and a fork's archive of the same name
+  are two components (#519).
   `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with

@@ -50,7 +50,7 @@ def test_marlin_platform_per_board_and_exact_version(bill: Any) -> None:
     idf3 = by["pkg:generic/platformio/espressif32@2.1.0"]
     assert idf3["version"] == "2.1.0" and idf3["scope"] == "optional"
     assert [p["value"] for p in idf3["properties"] if p["name"] == "jochwacht:condition"] == \
-        ["env:esp32_idf3"]
+        ["env:FYSETC_E4", "env:PANDA", "env:esp32_idf3", "env:godi_esp32"]  # #532: extends
     avr = by["pkg:generic/platformio/atmelavr"]
     assert "version" not in avr
     assert props(avr)["jochwacht:declared-range"] == "~4.0.1"

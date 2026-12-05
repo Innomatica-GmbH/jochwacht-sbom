@@ -6,6 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from jochwacht_sbom.sbom.firmware_managers import (
+    PIO_NO_BOARD_REASON,
+    _pio_option,
     read_idf_lock,
     read_idf_manifest,
     read_library_json,
@@ -288,7 +290,8 @@ platform_packages =
     got = [(d.name, d.version, d.purl, d.scope, d.declared_range, d.properties.get("platform", ""))
            for d in read_platformio_ini(ini)]
     assert got == [
-        ("atmelavr", "", "pkg:generic/platformio/atmelavr", "", "~4.0.1", "platformio"),
+        # #532: [base] is reached by no board (env:a does not extend it)
+        ("atmelavr", "", "pkg:generic/platformio/atmelavr", "optional", "~4.0.1", "platformio"),
         ("platform-x", "1.2-3", "pkg:github/o/platform-x@1.2-3", "", "", "platformio"),
         ("framework-arduinoststm32", "2.10.1",
          "pkg:github/stm32duino/Arduino_Core_STM32@2.10.1", "", "", ""),
@@ -315,7 +318,9 @@ lib_deps = o/OnlyB@1, o/OnlyA@1
 {many}
 """)
     got = {d.name: (d.scope, d.condition) for d in read_platformio_ini(ini)}
-    assert got["Every"] == ("", "") and got["Base"] == ("", "")
+    # #532 (PlatformIO 6.2.0 says the same): every board sets its own
+    # lib_deps, so [env]'s and [base]'s reach none
+    assert got["Every"] == ("optional", "") and got["Base"] == ("optional", "")
     assert got["toolchain-x"] == ("excluded", "")
     assert got["OnlyA"] == ("optional", "env:a, env:b")
     assert got["OnlyB"] == ("optional", "env:b")
@@ -324,6 +329,99 @@ lib_deps = o/OnlyB@1, o/OnlyA@1
     assert many_dep.conditions == [f"env:b{i}" for i in range(7)]
     one = _write(tmp_path / "one", "platformio.ini", "[env:only]\nlib_deps = o/L@1\n")
     assert [(d.scope, d.condition) for d in read_platformio_ini(one)] == [("", "")]
+
+
+def test_extends_and_references_as_platformio(tmp_path: Path) -> None:
+    # #532: expectations from PlatformIO 6.2.0's own ProjectConfig on this file
+    ini = _write(tmp_path, "platformio.ini", """
+[env]
+lib_deps = o/Every@1
+platform = p0
+[common]
+lib_deps = o/Common@1
+[base]
+lib_deps = ${common.lib_deps}
+  o/Base@1
+platform = p1
+[other]
+platform = p2
+lib_deps = o/Other@1
+[unused]
+lib_deps = o/Unused@1
+[env:a]
+extends = base, other
+[env:b]
+extends = other, base
+lib_deps = ${env.lib_deps}
+  ${this.custom_x}
+custom_x = o/ThisX@1
+[env:c]
+""")
+    got = {d.name: (d.scope, d.conditions, d.properties.get("not-resolved-reason", ""))
+           for d in read_platformio_ini(ini)}
+    assert got["Every"][:2] == ("optional", ["env:b", "env:c"])
+    assert got["ThisX"][:2] == ("optional", ["env:b"])     # only through ${this.…}
+    assert got["Other"][:2] == ("optional", ["env:a"])     # the last named wins
+    assert (got["p2"][1], got["p1"][1], got["p0"][1]) == (["env:a"], ["env:b"], ["env:c"])
+    for name in ("Common", "Base", "Unused"):              # no board reaches them
+        assert got[name] == ("optional", [], PIO_NO_BOARD_REASON), name
+
+
+def test_what_is_not_resolved_stays_and_is_named(tmp_path: Path) -> None:
+    # #532: the environment, a cycle: entries stay as declared (#523), named
+    from jochwacht_sbom.core import tree
+
+    tree.reset_unreadable()
+    ini = _write(tmp_path, "platformio.ini", """
+[x]
+extends = y
+lib_deps = o/X@1
+[y]
+extends = x
+[env:a]
+extends = x
+[env:b]
+lib_deps = ${sysenv.LIBS}
+  o/B@1
+""")
+    got = {d.name: (d.scope, d.conditions) for d in read_platformio_ini(ini)}
+    # #523's reading for both: X stands in a base section, B in env:b only
+    assert got == {"X": ("", []), "B": ("optional", ["env:b"])}
+    [(_, why)] = tree.not_understood()
+    assert why.startswith("lib_deps of 2 board(s) not resolved ([env:a]: extends cycle")
+    assert why.endswith("their entries stay as declared")
+    tree.reset_unreadable()
+
+
+def test_a_missing_section_is_skipped_as_platformio(tmp_path: Path) -> None:
+    # #532: PlatformIO skips an extends target that is not there (Marlin
+    # znp_robin_nano35 extends mks_robin_nano_v1v2)
+    ini = _write(tmp_path, "platformio.ini", "[env]\nlib_deps = o/E@1\n"
+                 "[env:a]\nextends = gone\n[env:b]\nlib_deps = o/B@1\n")
+    got = {d.name: (d.scope, d.conditions) for d in read_platformio_ini(ini)}
+    assert got == {"E": ("optional", ["env:a"]), "B": ("optional", ["env:b"])}
+
+
+def test_an_extra_configs_file_is_read_with_its_project(tmp_path: Path) -> None:
+    # #532: meshtastic variants/*/platformio.ini, alone without their bases
+    root = _write(tmp_path, "platformio.ini", "[platformio]\nextra_configs = v/*/platformio.ini\n"
+                  "[base]\nlib_deps = o/Base@1\n")
+    variant = _write(tmp_path / "v" / "x", "platformio.ini", "[env:x]\nextends = base\n"
+                     "[env:y]\nlib_deps = o/Y@1\n")
+    assert read_platformio_ini(variant, tmp_path) == []
+    got = {d.name: d.conditions for d in read_platformio_ini(root, tmp_path)}
+    assert got == {"Base": ["env:x"], "Y": ["env:y"]}
+
+
+def test_a_fork_does_not_shadow_the_registry_package() -> None:
+    # #519 identity in prefer_locked: Marlin's framework-arduinoststm32 from
+    # the registry (a range) and from a fork's archive are two
+    from jochwacht_sbom.sbom.scanner import prefer_locked
+
+    deps = _pio_option("platform_packages", "framework-arduinoststm32@~4.20600.231001\n"
+                       "framework-arduinoststm32@https://github.com/MarlinFirmware/"
+                       "Arduino_Core_STM32/archive/stm-flash-drive-2.6.0.zip")
+    assert len(prefer_locked(deps)) == 2
 
 
 def test_component_hash_is_a_property(tmp_path: Path) -> None:
