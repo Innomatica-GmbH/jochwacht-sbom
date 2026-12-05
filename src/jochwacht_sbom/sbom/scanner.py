@@ -3653,7 +3653,12 @@ def scan_directory_recursive(
         folder = material_folder(current, path, roots)
         if folder:
             for dep in found:
-                if not dep.scope and not dep.declared:
+                # #495: the folder decides, also over a scope the file
+                # states: matomo tests/lib/screenshot-testing/package-lock.json
+                # listed its 199 packages as shipped ("required"/"optional"
+                # from the lockfile). What the file already excludes keeps
+                # its own reason.
+                if dep.scope != "excluded" and not dep.declared:
                     dep.scope = "excluded"
                     dep.properties.setdefault("excluded-folder", folder)
         all_deps.extend(found)
