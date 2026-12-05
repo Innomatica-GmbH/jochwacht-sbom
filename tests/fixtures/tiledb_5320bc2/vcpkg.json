@@ -1,0 +1,91 @@
+{
+    "builtin-baseline": "dd930e314f529c86d2703a60d5ea7dd6573d9e5a",
+    "dependencies": [
+        {
+            "name": "blosc2",
+            "default-features": false
+        },
+        "bzip2",
+        "lz4",
+        {
+            "name": "openssl",
+            "platform": "!windows"
+        },
+        "nlohmann-json",
+        "spdlog",
+        "zlib",
+        "zstd"
+    ],
+    "features": {
+        "azure": {
+            "description": "Support Azure Blob Storage",
+            "dependencies": [
+                "azure-storage-blobs-cpp",
+                "azure-storage-files-datalake-cpp",
+                "azure-identity-cpp"
+            ]
+        },
+        "gcs": {
+            "description": "Support Google Cloud Storage",
+            "dependencies": [
+                {
+                    "name": "google-cloud-cpp",
+                    "features": [
+                        "storage"
+                    ],
+                    "default-features": false
+                }
+            ]
+        },
+        "serialization": {
+            "description": "Enable TileDB Cloud Support",
+            "dependencies": [
+                {
+                    "name": "curl",
+                    "features": [ "zstd" ]
+                },
+                "capnproto"
+            ]
+        },
+        "s3": {
+            "description": "Support AWS S3 Storage",
+            "dependencies": [
+                {
+                    "name": "aws-sdk-cpp",
+                    "features": ["s3", "identity-management", "sts"],
+                    "default-features": false
+                }
+            ]
+        },
+        "tests": {
+            "description": "Build tiledb tests",
+            "dependencies": [
+                "catch2",
+                {
+                    "name": "libfaketime",
+                    "platform": "!windows"
+                },
+                "rapidcheck"
+            ]
+        },
+        "tools": {
+            "description": "Build tiledb command line tool",
+            "dependencies": [
+                "clipp"
+            ]
+        },
+        "webp": {
+            "description": "Support WebP compression",
+            "dependencies": [
+                "libwebp"
+            ]
+        }
+    },
+    "overrides": [
+        {
+            "$note": "Remove this when the vcpkg copy provided by GitHub Actions on Windows gets updated.",
+            "name": "vcpkg-cmake",
+            "version": "2024-04-23"
+        }
+    ]
+}
