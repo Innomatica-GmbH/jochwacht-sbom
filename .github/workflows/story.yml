@@ -123,6 +123,16 @@ jobs:
           git -C "$T" fetch --quiet --depth 1 https://github.com/xtuml/masl.git 7a59e1f6cebbf802e5162172043e69a4912acad7
           git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           echo "JW_STORY_MASL=$T" >> "$GITHUB_ENV"
+      # story(495): matomo 0a36ed9 with tests/lib/screenshot-testing/package-lock.json
+      - name: matomo for the test lockfile story
+        if: env.STORY == 'all' || env.STORY == '495'
+        shell: bash
+        run: |
+          T="$RUNNER_TEMP/matomo"
+          git init --quiet "$T"
+          git -C "$T" fetch --quiet --depth 1 https://github.com/matomo-org/matomo.git 0a36ed9e4666754089232dc82464b7747d9bfa9f
+          git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          echo "JW_STORY_MATOMO=$T" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |
