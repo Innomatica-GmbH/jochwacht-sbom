@@ -40,8 +40,9 @@ from jochwacht_sbom.sbom.classify import (
 from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
-    is_test_material_part,
     is_version_range,
+    material_folder,
+    project_roots,
     scan_directory_recursive,
 )
 
@@ -837,6 +838,7 @@ def collect_components(
     # pipeline's go.mod reader would add every requirement that is NOT built
     # again (coredns with Go: 11 pkg:generic entries beside the 120 built).
     go_mods_read = {f.resolve() for f in manifest_files if f.name == "go.mod"}
+    roots = project_roots(path)   # #487
     for pdep in pipeline_deps:
         if (pdep.detection_method == "structured-gomod" and pdep.source_file
                 and Path(pdep.source_file).resolve() in go_mods_read):
@@ -873,14 +875,18 @@ def collect_components(
             continue
         # #430: the parts INSIDE the scanned folder only — a checkout under
         # /home/ci/tests/app is no test material (as path 1, rel_parts).
-        src_parts = _parts_inside(Path(pdep.source_file), path) if pdep.source_file else ()
+        # #487: below the nearest project root (a west manifest repository
+        # named example-application is the project, not an example)
+        src_folder = material_folder(
+            path.joinpath(*_parts_inside(Path(pdep.source_file), path)).parent,
+            path, roots) if pdep.source_file else ""
         # A ≤2-char token from test material is a stripped linker flag
         # (`-lev`→ev, `-luv`→uv), not a component — the suite drops these
         # (Befund 75 parity); keeping them only cluttered the excluded list.
         if (
             not pdep.version
             and len(strip_control_chars(pdep.name)) <= 2
-            and any(is_test_material_part(part) for part in src_parts)
+            and src_folder
         ):
             continue
         # Scope mirrors the suite reconciler + scan_cmake exactly:
@@ -891,7 +897,7 @@ def collect_components(
         # the way a configured scan_cmake `.condition` does; the suite lists
         # exactly these as open build_file_only entries (scope ""), so the
         # collector must too (mbedtls/wolfssl/opus were wrongly excluded).
-        is_excluded = any(is_test_material_part(part) for part in src_parts) or (
+        is_excluded = bool(src_folder) or (
             pdep.ecosystem in _NAME_ONLY_ECOSYSTEMS and _is_tooling(pdep.name)
         )
         merged[key] = CheckComponent(
@@ -909,6 +915,7 @@ def collect_components(
             # hier die belegbare: aus einer Baudatei gelesen, ohne
             # aufgeloesten Bau ist nicht entscheidbar, ob sie mitgeht.
             scope="excluded" if is_excluded else "optional",
+            properties={"excluded-folder": src_folder} if src_folder else {},
         )
 
     # Path 3a: a Buildroot BUILD DIRECTORY (0.20): Buildroot's own SBOM, the

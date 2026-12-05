@@ -3383,6 +3383,57 @@ _TEST_SCOPE_DIRS = frozenset({
 })
 
 
+def project_roots(path: Path) -> tuple[Path, ...]:
+    """The scanned folder and, inside it, the manifest repository of every
+    west workspace (``<topdir>/.west/config``: ``[manifest] path``, #487):
+    the project's own folders, whose names say nothing about test material
+    (zephyrproject-rtos/example-application)."""
+    import configparser
+
+    roots = [path]
+    candidates = [path, *(c for c in tree.entries(path) if tree.is_dir(c))]
+    for topdir in candidates:
+        config = topdir / ".west" / "config"
+        if not tree.is_file(config):
+            continue
+        parser = configparser.RawConfigParser(strict=False)
+        try:
+            parser.read_string(config.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, configparser.Error):
+            continue
+        manifest = parser.get("manifest", "path", fallback="").strip().strip("/")
+        if manifest and tree.is_dir(topdir / manifest):
+            roots.append(topdir / manifest)
+    return tuple(roots)
+
+
+def material_folder(where: Path, path: Path, roots: tuple[Path, ...]) -> str:
+    """The folder that makes *where* test/example material, relative to the
+    scanned *path* ("examples/foo"), or "" (#487). Only parts BELOW the
+    nearest project root count: never the scanned folder itself, a folder
+    above it (#430) or a west manifest repository."""
+    if not where.is_absolute():
+        where = path / where
+
+    def inside(base: Path) -> tuple[str, ...] | None:
+        for a, b in ((where, base), (where.resolve(), base.resolve())):
+            try:
+                return a.relative_to(b).parts
+            except (OSError, ValueError):
+                continue
+        return None
+
+    below = inside(path)
+    if below is None:
+        return ""
+    nearest = min((parts for r in roots if (parts := inside(r)) is not None), key=len)
+    skip = len(below) - len(nearest)
+    for i, part in enumerate(below[skip:], skip):
+        if is_test_material_part(part):
+            return "/".join(below[:i + 1])
+    return ""
+
+
 def is_test_material_part(part: str) -> bool:
     """True when a path segment marks test/example/contrib material.
 
@@ -3430,6 +3481,7 @@ def scan_directory_recursive(
     # CMakeCache.txt (in build/, _build/, …) is the source of truth.
     cmake_ctx = build_cmake_context(path, extra_cache=cmake_extra_cache)
     skipped = {d.resolve() for d in skip_dirs}
+    roots = project_roots(path)
 
     def _walk(current: Path, depth: int) -> None:
         resolved = current.resolve()
@@ -3457,14 +3509,14 @@ def scan_directory_recursive(
         # vulnerable flask 0.12.2 from tests/fixtures/ must never gate
         # the product verdict, and must never be silently dropped
         # either). Declarations keep their author's word untouched.
-        try:
-            rel_parts = current.relative_to(path).parts
-        except ValueError:
-            rel_parts = ()
-        if any(is_test_material_part(part) for part in rel_parts):
+        # #487: the parts below the nearest project root only, and the
+        # folder that decided it travels with the component
+        folder = material_folder(current, path, roots)
+        if folder:
             for dep in found:
                 if not dep.scope and not dep.declared:
                     dep.scope = "excluded"
+                    dep.properties.setdefault("excluded-folder", folder)
         all_deps.extend(found)
 
         if depth >= max_depth:
