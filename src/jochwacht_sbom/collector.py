@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
@@ -715,6 +716,7 @@ def collect_components(
     go_versions_unresolved = False
     go_notes: list[str] = []   # why go list gave no linked set (offline, G-NET)
     go_tool_missing = False    # a go.mod read without toolchain and vendor/ (#368)
+    go_needed = ""             # #498: go.mod asks for a newer Go than installed
     npm_aliases = scope_raised = 0  # #318, counted for the output
     composer_lock_missing = False    # #372
     # Files the lockfile/manifest path read (west.yml, uv.lock, …): they
@@ -741,6 +743,9 @@ def collect_components(
                 go_notes.append(why)
             if dep.properties.get("version-unresolved") == GO_UNRESOLVED:
                 go_tool_missing = True
+                newer = re.match(r"go\.mod asks for Go (\S+),", why)
+                if newer:
+                    go_needed = newer.group(1)
             if dep.properties.get("version-unresolved") == COMPOSER_UNRESOLVED:
                 composer_lock_missing = True
         npm_aliases += len(dep.aliases)
@@ -1068,6 +1073,7 @@ def collect_components(
         go_versions_unresolved=go_versions_unresolved,
         go_notes=[strip_control_chars(n) for n in go_notes],
         go_tool_missing=go_tool_missing,
+        go_needed=go_needed,
         composer_lock_missing=composer_lock_missing,
         oversized_files=file_limit.skipped_names(),
         unreadable_files=tree.unreadable_names(),
