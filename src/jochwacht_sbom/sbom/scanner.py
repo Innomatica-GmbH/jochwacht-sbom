@@ -1643,6 +1643,114 @@ def _pnpm_env_document(data: dict[str, object]) -> bool:
                for imp in importers.values())
 
 
+def _pnpm_key(name: str, ref: object) -> str:
+    """The snapshot key a dependency reference points to: "name@version"
+    with its peer suffix; an alias names its own package ("string-width-cjs":
+    "string-width@4.2.3"). The peer suffix "7.26.8(@babel/core@7.26.9)" holds
+    an "@" too and is no alias: only the part before it is looked at."""
+    text = str(ref)
+    return text if "@" in _pnpm_base(text)[1:] else f"{name}@{text}"
+
+
+def _pnpm_base(key: str) -> str:
+    """A snapshot key without its peer suffix: the packages key."""
+    return key.split("(", 1)[0]
+
+
+#: lockfile 5: "/name/1.2.3", "/@scope/name/1.2.3_react@18.2.0" — the
+#: name holds no "@" after its scope and a "/" separates the version
+_PNPM_V5_KEY = re.compile(r"^/((?:@[^/]+/)?[^/@]+)/([^/]+)$")
+
+
+def _pnpm_name_version(key: str) -> tuple[str, str]:
+    """Name and version of a packages key of every lockfile format (#490):
+    5 "/name/1.2.3_peer", 6 "/name@1.2.3(peer@1)", 9 "name@1.2.3". Lockfile
+    6 was read as 5 until #490: vite 627159d (lockfile 6.0) gave 314 of
+    1268 packages, scoped ones with a wrong name ("@algolia" with the version
+    "autocomplete-core@1.9.3(…)"), unscoped ones not at all."""
+    v5 = _PNPM_V5_KEY.match(key)
+    if v5:
+        return v5.group(1), v5.group(2).split("_")[0]
+    base = _pnpm_base(key[1:] if key.startswith("/") else key)
+    if "@" not in base[1:]:
+        return "", ""
+    name, _, version = base.rpartition("@")
+    return name, version
+
+
+def _pnpm_scopes(data: dict[str, object]) -> dict[str, str]:
+    """#490: scope per packages key of one lockfile document.
+
+    Lockfile 9 has no dev mark per package; what an importer reaches through
+    its dependencies or optionalDependencies (following the snapshots) is
+    shipped, what only its devDependencies reach is "excluded". A shipped
+    package only optional dependencies reach, marked ``optional: true`` in
+    its snapshot, is "optional". Lockfile 5/6 states ``dev: true`` and
+    ``optional: true`` per package. Shipped packages get no entry: they keep
+    the default, so the folder rule for test material still applies."""
+    scopes: dict[str, str] = {}
+    packages = data.get("packages")
+    snapshots = data.get("snapshots")
+    importers = data.get("importers")
+    if not isinstance(snapshots, dict) or not isinstance(importers, dict):
+        for key, entry in (packages.items() if isinstance(packages, dict) else ()):
+            if isinstance(entry, dict):
+                if entry.get("dev") is True:
+                    scopes[key] = "excluded"
+                elif entry.get("optional") is True:
+                    scopes[key] = "optional"
+        return scopes
+
+    def walk(starts: list[str]) -> set[str]:
+        seen: set[str] = set()
+        todo = list(starts)
+        while todo:
+            key = todo.pop()
+            if key in seen or key not in snapshots:
+                continue
+            seen.add(key)
+            snap = snapshots[key]
+            if not isinstance(snap, dict):
+                continue
+            for section in ("dependencies", "optionalDependencies"):
+                refs = snap.get(section)
+                if isinstance(refs, dict):
+                    todo.extend(_pnpm_key(n, r) for n, r in refs.items()
+                                if not str(r).startswith(("link:", "file:")))
+        return seen
+
+    starts: dict[str, list[str]] = {"ship": [], "dev": []}
+    for where, importer in importers.items():
+        if not isinstance(importer, dict):
+            continue
+        # a workspace package in test material (vite
+        # packages/vite/src/node/__tests__) ships nothing: the one folder
+        # rule, as for every other file (#487)
+        test = any(is_test_material_part(part) for part in str(where).split("/"))
+        for section, kind in (("dependencies", "dev" if test else "ship"),
+                              ("optionalDependencies", "dev" if test else "ship"),
+                              ("devDependencies", "dev")):
+            refs = importer.get(section)
+            for name, spec in (refs.items() if isinstance(refs, dict) else ()):
+                ref = spec.get("version") if isinstance(spec, dict) else spec
+                if ref and not str(ref).startswith(("link:", "file:")):
+                    starts[kind].append(_pnpm_key(name, ref))
+    shipped = walk(starts["ship"])
+    shipped_base = {_pnpm_base(k) for k in shipped}
+    for key in walk(starts["dev"]) - shipped:
+        if _pnpm_base(key) not in shipped_base:
+            scopes[_pnpm_base(key)] = "excluded"
+    def is_optional(key: str) -> bool:
+        snap = snapshots.get(key)
+        return isinstance(snap, dict) and snap.get("optional") is True
+
+    optional = {_pnpm_base(k) for k in shipped if is_optional(k)}
+    required = {_pnpm_base(k) for k in shipped if not is_optional(k)}
+    for base in optional - required:
+        scopes[base] = "optional"
+    return scopes
+
+
 def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
     """Parse a pnpm pnpm-lock.yaml file (v6 and v9 formats).
 
@@ -1660,48 +1768,44 @@ def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
         return deps
 
     packages: dict[str, object] = {}
+    scopes: dict[str, str] = {}
     for data in documents:
         if isinstance(data, dict) and not _pnpm_env_document(data):
             found = data.get("packages")
             if isinstance(found, dict):
                 packages.update(found)
+            scopes.update(_pnpm_scopes(data))
+    # several peer variants of one package are one component; the broadest
+    # scope among them wins (a variant shipped anywhere is shipped)
+    rank = {"excluded": 0, "optional": 1, "": 2}
+    found: dict[tuple[str, str], Dependency] = {}
     for key, entry in packages.items():
-        # v9 format: "name@version" (e.g. "lodash@4.17.21")
-        # v6 format: "/name/version" (e.g. "/lodash/4.17.21")
-        if key.startswith("/"):
-            # v6: /name/version or /@scope/name/version
-            parts = key.lstrip("/").rsplit("/", 1)
-            if len(parts) == 2:
-                name, version = parts
-                # Clean version suffixes like "_peer-deps"
-                version = version.split("_")[0]
-            else:
-                continue
-        elif "@" in key and not key.startswith("@"):
-            # v9: name@version
-            name, _, version = key.rpartition("@")
-        elif key.startswith("@") and key.count("@") >= 2:
-            # v9 scoped: @scope/name@version
-            name, _, version = key.rpartition("@")
-        else:
-            continue
-
+        name, version = _pnpm_name_version(key)
         if not name or not version:
             continue
         # Skip workspace/local packages (file: protocol, link: protocol)
         if version.startswith(("file:", "link:")):
             continue
+        scope = scopes.get(key, "")
+        have = found.get((name, version))
+        if have is not None:
+            if rank.get(scope, 2) > rank.get(have.scope, 2):
+                have.scope = scope
+            continue
         # #417: resolution.integrity is the npm integrity of the tarball; a
         # git or tarball resolution without it gets none
         resolution = entry.get("resolution") if isinstance(entry, dict) else None
-        deps.append(Dependency(
+        dep = Dependency(
             name=name,
             version=version,
             ecosystem="npm",
             purl=_make_purl("npm", name, version),
             hashes=sri_hashes(resolution.get("integrity")
                               if isinstance(resolution, dict) else None),
-        ))
+            scope=scope,
+        )
+        found[(name, version)] = dep
+        deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps

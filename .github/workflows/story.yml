@@ -94,6 +94,25 @@ jobs:
           git -C "$T" fetch --quiet --depth 1 https://github.com/plasma-umass/coz.git 63f83f4f053bbea30009fab970e8000215299047
           git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           echo "JW_STORY_COZ=$T" >> "$GITHUB_ENV"
+      # story(490): pnpm lockfiles of real projects: vite and excalidraw
+      # (lockfile 9) and vite of August 2023 (lockfile 6)
+      - name: pnpm projects for the dev scope story
+        if: env.STORY == 'all' || env.STORY == '490'
+        shell: bash
+        run: |
+          clone() {
+            git init --quiet "$1"
+            git -C "$1" fetch --quiet --depth 1 "$2" "$3"
+            git -C "$1" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          }
+          clone "$RUNNER_TEMP/vite" https://github.com/vitejs/vite.git c126c33a8bf9d7b7ad0adce2a37d8b434c6a76c3
+          clone "$RUNNER_TEMP/vite-v6" https://github.com/vitejs/vite.git 627159d59b7ed03de4f283ad5240c949ef0487a0
+          clone "$RUNNER_TEMP/excalidraw" https://github.com/excalidraw/excalidraw.git 4372494df0805507ec302026cdc69ae76b9304dc
+          {
+            echo "JW_STORY_VITE=$RUNNER_TEMP/vite"
+            echo "JW_STORY_VITE_V6=$RUNNER_TEMP/vite-v6"
+            echo "JW_STORY_EXCALIDRAW=$RUNNER_TEMP/excalidraw"
+          } >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |
