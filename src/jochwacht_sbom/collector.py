@@ -1033,6 +1033,12 @@ def collect_components(
     # listed once, the build's entry with its evidence wins.
     from_builds = {(_identity(c.name), c.version)
                    for c in build_comps + yocto_comps if c.delivered_image is None}
+    # #525: a recipe of a layer or tree is only declared; what the build
+    # output names is in the image and replaces it (any version of it)
+    built = {(d.ecosystem, _identity(d.name)) for d in build_output_deps}
+    for key in [k for k, c in merged.items()
+                if c.properties.get("recipe") and (c.ecosystem, _identity(c.name)) in built]:
+        del merged[key]
     for dep in build_output_deps:
         clean_dependency(dep)  # control-char hygiene
         # Resolved, installed packages — the skip list never applies.

@@ -112,8 +112,9 @@ UNSUPPORTED_MARKERS: dict[str, tuple[str, ...]] = {
     "libero-project": ("*.prjx",),
     "lattice-project": ("*.ldf", "*.rdf"),
     "gowin-project": ("*.gprj",),
-    "yocto-layer": ("*.bb", "*.bbappend", "layer.conf"),
-    "buildroot-external": ("external.desc", "external.mk"),
+    # #525: recipes (.bb) and external trees are read as declared; a
+    # .bbappend changes another layer's recipe and is not read
+    "yocto-bbappend": ("*.bbappend",),
 }
 
 #: Build systems whose marker file has a common name (#521): the label
@@ -121,10 +122,8 @@ UNSUPPORTED_MARKERS: dict[str, tuple[str, ...]] = {
 #: package is a Makefile that includes package.mk and calls BuildPackage or
 #: KernelPackage (routing 11 of 11, telephony 39 of 40; the 40th is a kernel
 #: module's own Makefile).
-CONTENT_MARKERS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "openwrt-package": ("Makefile", (r"include\s+\$\(INCLUDE_DIR\)/package\.mk",
-                                     r"\$\(call\s+(?:Build|Kernel)Package\b")),
-}
+#: (#525: OpenWrt packages are read as declared since, no label is left.)
+CONTENT_MARKERS: dict[str, tuple[str, tuple[str, ...]]] = {}
 
 #: A marker file larger than this is no package description; not read.
 _CONTENT_MARKER_MAX = 512 * 1024

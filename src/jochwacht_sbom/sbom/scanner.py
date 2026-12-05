@@ -3605,6 +3605,29 @@ def scan_directory(
                     "msbuild_project", f"*{suffix}", scan_msbuild_project, project_file,
                 ))
 
+    # #525: recipes and packages of image build systems, as declared
+    from jochwacht_sbom.sbom import recipes
+
+    for recipe in sorted(path.glob("*.bb")):
+        if recipe.is_file() and _readable(recipe, tree_root):
+            if read_files is not None:
+                read_files.append(recipe)
+            all_deps.extend(_read_with("bitbake_recipe", "*.bb",
+                                       recipes.read_bitbake_recipe, recipe, root=tree_root))
+    desc = path / "external.desc"
+    if desc.is_file() and _readable(desc, tree_root):
+        if read_files is not None:
+            read_files.append(desc)
+        all_deps.extend(_read_with("buildroot_external", "external.desc",
+                                   recipes.read_buildroot_external, desc, root=tree_root))
+    makefile = path / "Makefile"
+    if makefile.is_file() and _readable(makefile, tree_root) \
+            and recipes.is_openwrt_package_file(makefile):
+        if read_files is not None:
+            read_files.append(makefile)
+        all_deps.extend(_read_with("openwrt_package", "Makefile",
+                                   recipes.read_openwrt_package, makefile, root=tree_root))
+
     # FPGA IP cores: a Vivado handoff (.hwh) already lists every core of a
     # block design — per-IP .xci files are only consulted when no handoff
     # exists, otherwise every core would be counted twice. Libero/Quartus

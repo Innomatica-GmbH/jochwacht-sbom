@@ -394,6 +394,20 @@ is no longer offered; with `--send` they end with a message.
   in your image) resp. `legal-info/manifest.csv`. The recipe source
   tree only says what *could* be built, so the build output is what
   counts,
+- **Yocto layers, Buildroot external trees, OpenWrt packages, declared**
+  (#525): without build output their own recipes and packages are named
+  with scope `optional` and the `jochwacht:not-resolved-reason` that the
+  build decides what the image holds; use the build system's SBOM (Yocto
+  `INHERIT += "create-spdx"`, Buildroot `make show-info |
+  utils/generate-cyclonedx`, OpenWrt `CONFIG_JSON_CYCLONEDX_SBOM`). Name
+  and version come from literals only: `<PN>_<PV>.bb` or a literal `PV =`,
+  `<PKG>_VERSION`, `PKG_NAME`/`PKG_VERSION`; a value with a variable is no
+  version, nothing is resolved or run. An image recipe and a package group
+  are no component; a Buildroot package with `SITE_METHOD = local` is the
+  project's own source. A defconfig that sets `BR2_PACKAGE_<NAME>=y` is
+  its `jochwacht:condition` (`defconfig <name>`, one each). A `.bbappend`
+  is named as `yocto-bbappend` in "no reader for". The build output, when
+  it is there, replaces a recipe of the same name,
 - **unpacked Debian and Alpine images** (#370): run the tool in the image's
   root (for a container: `docker export <container> | tar -x -C rootfs`).
   It reads the installed packages of `var/lib/dpkg/status` resp.
@@ -453,8 +467,7 @@ runs a fabricated crash against canary data to prove nothing gets through.
 
 A build system the tool does not read yet is **not** a defect: if nothing
 readable is found but markers of a known-but-unread build system are
-(Bazel, SCons, Keil, IAR, Swift PM, Yocto layers, OpenWrt packages —
-a Makefile that includes `package.mk` and calls `BuildPackage` —, …), the run keeps
+(Bazel, SCons, Keil, IAR, Swift PM, a Yocto `.bbappend`, …), the run keeps
 exit code 2, names the markers by label and count (`bazel (2), keil (1)`),
 and writes the same file with `"kind": "unsupported_build"` — labels and
 counts only, no file names. Next to a build system it does read, an unread

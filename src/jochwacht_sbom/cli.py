@@ -851,6 +851,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(f"Maven: parent {fg(parent)} not read: the versions and "
                       f"properties it sets stay open (jochwacht:not-resolved-reason).",
                       soft_wrap=True)
+    _say_recipes(components)
     from jochwacht_sbom.collector import GO_SUM_NOTE, IDF_LOCK_NOTE, YARN_BERRY_NOTE
 
     if GO_SUM_NOTE in stats.checksums_not_read:
@@ -1056,6 +1057,26 @@ def _say_copied(real: list[CheckComponent]) -> None:
     label = " and ".join(sorted(kinds)).capitalize()
     console.print(f"{label} ({len(copies)}), {FILE_VERSION_NOTE}: "
                   + "; ".join(items) + more + ".", soft_wrap=True)
+
+
+def _say_recipes(components: list[CheckComponent]) -> None:
+    """#525: recipes and packages of image build systems, declared only."""
+    from jochwacht_sbom.sbom import recipes
+
+    kinds: dict[str, int] = {}
+    for comp in components:
+        kind = comp.properties.get(recipes.RECIPE_PROPERTY, "")
+        if kind:
+            kinds[kind] = kinds.get(kind, 0) + 1
+    sources = {"yocto": "Yocto: INHERIT += \"create-spdx\"",
+               "buildroot": "Buildroot: make show-info | utils/generate-cyclonedx",
+               "openwrt": "OpenWrt: CONFIG_JSON_CYCLONEDX_SBOM"}
+    for kind in sorted(kinds):
+        console.print(
+            f"{kinds[kind]} {kind} recipe(s)/package(s) declared, not resolved (scope "
+            f"optional): whether and in which version the image holds them, the build "
+            f"decides. Use the build system's SBOM ({sources[kind]}), or run this tool "
+            f"in the build directory.", soft_wrap=True)
 
 
 def _say_without_version(real: list[CheckComponent], incomplete: list[str],
