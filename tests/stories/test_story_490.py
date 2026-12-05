@@ -49,7 +49,9 @@ def test_excalidraw_examples_ship_nothing(bill: Any) -> None:
     s = _scopes(bill(_tree("JW_STORY_EXCALIDRAW")).components)
     assert s[("next", "14.1.4")] == "excluded"            # only examples/with-nextjs
     assert s[("@babel/eslint-parser", "7.26.8")] == "excluded"
-    assert s[("roughjs", "4.6.4")] == "required"
+    # shipped by packages/excalidraw (roughjs, checked here before #499, was
+    # shipped only by dev-docs; excalidraw keeps it for a parity test)
+    assert s[("@braintree/sanitize-url", "6.0.2")] == "required"
 
 
 @pytest.mark.story(490)
@@ -60,4 +62,18 @@ def test_vite_lockfile_6_is_read_whole_with_its_dev_marks(bill: Any) -> None:
     assert s[("@algolia/autocomplete-core", "1.9.3")] == "excluded"
     assert s[("lodash", "4.17.21")] == "required"
     assert (s[("vitest", "0.34.1")], s[("rollup", "3.28.0")]) == ("excluded", "required")
-    assert sum(1 for v in s.values() if v == "excluded") == 771
+    # every package the lockfile marks dev (and no shipped variant of it) is
+    # excluded: 771 (more are, since #499 playground/ is example material)
+    import yaml
+
+    from jochwacht_sbom.sbom.scanner import _pnpm_name_version
+
+    text = (_tree("JW_STORY_VITE_V6") / "pnpm-lock.yaml").read_text(encoding="utf-8")
+    lock = yaml.safe_load(text)
+    marks: dict[tuple[str, str], bool] = {}
+    for key, entry in lock["packages"].items():
+        nv = _pnpm_name_version(key)
+        marks[nv] = marks.get(nv, True) and entry.get("dev") is True
+    dev = {nv for nv, only_dev in marks.items() if only_dev}
+    assert len(dev) == 771
+    assert all(s[nv] == "excluded" for nv in dev)
