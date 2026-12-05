@@ -85,6 +85,8 @@ class CheckComponent(BaseModel):
     local_hashes: dict[str, str] = Field(default_factory=dict, exclude=True)
     #: Checksums stated per file only (several wheels, no sdist). Local only.
     local_file_hashes: int = Field(default=0, exclude=True)
+    #: #510: they name no file (requirements --hash, Pipfile.lock). Local only.
+    local_file_hashes_unnamed: bool = Field(default=False, exclude=True)
     patches: list[dict[str, Any]] = Field(default_factory=list, exclude=True)
     delivered_files: list[Any] = Field(default_factory=list, exclude=True)
     delivered_image: Any = Field(default=None, exclude=True)

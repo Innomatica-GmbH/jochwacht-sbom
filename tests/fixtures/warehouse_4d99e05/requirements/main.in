@@ -1,0 +1,84 @@
+# NOTE: pyramid-components is a runtime dependency of warehouse.admin, but it
+#       lives in this repo (./pyramid_components) rather than on an index, so it
+#       cannot be pinned here: pip-compile has no hashes for a local path. The
+#       Dockerfile installs it editable.
+alembic>=1.20.1
+alembic-postgresql-enum
+Automat
+argon2-cffi
+b2sdk
+Babel
+bcrypt
+boto3
+celery[redis]>=5.6.2,<5.7
+celery-redbeat
+certifi
+click
+cryptography>=50.0.2
+datadog>=0.56.0
+disposable-email-domains
+dnspython
+email-validator
+forcediphttpsadapter
+github-reserved-names>=2026.6.1
+google-cloud-bigquery
+google-cloud-storage
+hiredis
+humanize
+itsdangerous
+Jinja2>=2.8
+kombu[redis]  # https://github.com/jazzband/pip-tools/issues/1577
+limits
+linehaul
+lxml
+more-itertools
+msgpack
+natsort
+nh3
+opensearch-py
+packaging>=26.3
+packaging_legacy
+paginate>=0.5.2
+paginate_sqlalchemy
+passlib>=1.9.5
+platformdirs>=4.14.7
+premailer
+psycopg[binary]
+pydantic
+pyqrcode-binary
+pyramid>=2.0
+pymacaroons
+pyramid_jinja2>=2.5
+pyramid_mailer>=0.14.1
+pyramid_openapi3>=0.23.0
+pyramid_redirect>=0.4
+pyramid_retry>=0.3
+pyramid_rpc>=0.7
+pyramid_services>=2.1
+pyramid_tm>=0.12
+python-slugify
+pytz
+PyJWT[crypto]>=2.15.1
+readme-renderer[md]>=45.0
+requests
+redis>=2.8.0,<7.0.0
+rfc3986
+sentry-sdk
+# TODO: 0.0.30 adds CircleCIPublisher to the Publisher union, which the
+# exhaustive match in warehouse/attestations/models.py has no arm for.
+pypi-attestations<0.0.30
+sqlalchemy[asyncio]
+stdlib-list
+stripe
+structlog
+tldextract
+transaction
+trove-classifiers
+ua-parser
+urllib3
+webauthn
+whitenoise
+WTForms[email]
+yara-x
+zope.sqlalchemy
+zxcvbn

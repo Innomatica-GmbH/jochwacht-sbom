@@ -1,0 +1,15 @@
+coverage
+factory_boy
+freezegun
+inline-snapshot
+pytest
+pytest-icdiff
+pytest-mock
+pytest-postgresql
+pytest-randomly
+pytest-socket
+pytest-sugar
+pytest-xdist
+pytz
+responses
+webtest

@@ -833,7 +833,10 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # Licence and checksum come only from what the project states (lockfile,
     # build); the dependency graph is the suite's (Ivan, 11.09.2026).
     no_licence = sum(1 for c in real if not (c.local_license or c.license))
-    per_file = sum(1 for c in real if not c.local_hashes and c.local_file_hashes)
+    per_file = sum(1 for c in real if not c.local_hashes and c.local_file_hashes
+                   and not c.local_file_hashes_unnamed)
+    unnamed = sum(1 for c in real if not c.local_hashes and c.local_file_hashes
+                  and c.local_file_hashes_unnamed)
     no_hash = sum(1 for c in real if not c.local_hashes and not c.local_file_hashes
                   and not c.delivered_files)
     if no_licence or no_hash:
@@ -861,6 +864,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"{per_file} component(s) with a checksum per file (wheels for several "
             f"platforms, no sdist), none for the package as a whole: not in the bill.",
             soft_wrap=True)
+    if unnamed:
+        # #510: requirements --hash and Pipfile.lock name no file; whether an
+        # sdist is among them is not stated (warehouse: 271)
+        console.print(
+            f"{unnamed} component(s) with several checksums without file names "
+            f"(requirements --hash, Pipfile.lock): which one is the package's is not "
+            f"stated, none in the bill.", soft_wrap=True)
     console.print("[dim]The bill holds no dependency graph (CycloneDX dependencies): "
                   "this collector does not read one.[/dim]", soft_wrap=True)
 
