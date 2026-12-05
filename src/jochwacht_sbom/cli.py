@@ -620,6 +620,12 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
             f"what they declare is not in the bill: {fg(no_reader)} — tell "
             f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
+    if stats.lock_unscoped:
+        # #491: named at the end; the packages stay, listed as shipped
+        unscoped = ", ".join(fg(n) for n in stats.lock_unscoped)
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[yellow]Development packages not told apart[/yellow], all listed as "
+            f"shipped: {unscoped}.", soft_wrap=True))
     if stats.yocto_scope_unknown:
         # #537 (coordination 05.12.2026): the bill is written, and is
         # incomplete like any other; the closing line says so

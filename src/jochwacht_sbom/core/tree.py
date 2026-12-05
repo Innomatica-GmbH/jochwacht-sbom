@@ -72,6 +72,7 @@ def reset_unreadable() -> None:
     _REQ_INCOMPLETE.clear()
     _REQ_CONSTRAINTS.clear()
     _PIO_EXTRA_MISSING.clear()
+    _LOCK_UNSCOPED.clear()
     _VERSION_MANAGED.clear()
     _POM_PARENTS_UNREAD.clear()
 
@@ -195,6 +196,20 @@ def note_pio_extra_missing(path: Path, pattern: str) -> None:
 
 def pio_extra_missing() -> list[tuple[Path, str]]:
     return list(_PIO_EXTRA_MISSING)
+
+
+#: #491: lockfiles whose development packages could not be told apart
+#: (a yarn.lock without a package.json beside it): all listed as shipped
+_LOCK_UNSCOPED: list[tuple[Path, str]] = []
+
+
+def note_lock_unscoped(path: Path, why: str) -> None:
+    if (path, why) not in _LOCK_UNSCOPED:
+        _LOCK_UNSCOPED.append((path, why))
+
+
+def lock_unscoped() -> list[tuple[Path, str]]:
+    return list(_LOCK_UNSCOPED)
 
 
 def requirements_files() -> list[tuple[Path, int, bool]]:
