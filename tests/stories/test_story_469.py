@@ -31,8 +31,8 @@ def test_the_esp_idf_example_ends_incomplete_never_plausible(tmp_path: Path,
     assert b.components == []
     assert "plausible" not in b.output
     assert "No external components found" not in b.output
-    assert ("No components found in what could be read. Read 2 build file(s); build files "
-            "this collector has no reader for are named at the end.") in b.output
+    assert ("No components found in what could be read. Read 2 build file(s); what this "
+            "collector does not read is named at the end.") in b.output
     assert b.last_line == (
         "Bill incomplete: build files this collector has no reader for, what they declare "
         f"is not in the bill: esp-idf-components (1) — tell {SUPPORT_ADDRESS} if you "

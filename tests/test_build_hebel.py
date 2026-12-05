@@ -158,7 +158,9 @@ def test_the_binary_carries_the_spdx_lists() -> None:
         "yocto_license_map.yaml", "scancode_license_refs.yaml",
         "openembedded_common_licenses.yaml",
         # Buildroot's licence by §6.1 (0.21, suite-c)
-        "buildroot_license_map.yaml", "spdx_deprecated_replacements.yaml"}
+        "buildroot_license_map.yaml", "spdx_deprecated_replacements.yaml",
+        # the copied libraries embedded.py names (#470), this tool's own
+        "copied_libraries.yaml"}
 
 
 def test_licence_text_that_is_not_valid_spdx_stays_text() -> None:

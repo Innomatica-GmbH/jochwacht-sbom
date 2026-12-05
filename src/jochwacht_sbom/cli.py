@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import click
 
-from jochwacht_sbom import __version__, api, diagnosis, env, filenames
+from jochwacht_sbom import __version__, api, diagnosis, embedded, env, filenames
 from jochwacht_sbom.collector import collect_components
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.core.log import SafeConsole, fg
@@ -539,6 +539,8 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # "Bausystem nicht unterstützt": markers of build systems we do not read
     # yet, counted by our own labels — a roadmap line, never a defect.
     unread = diagnosis.find_unsupported_markers(path)
+    # #470: submodules, fetches, west imports, copied libraries, vendor/
+    embedded_code = embedded.find_embedded(path)
     # Conditional alternatives travel MARKED, not as components.
     real = [c for c in components if not c.condition]
     conditional = [c for c in components if c.condition]
@@ -609,6 +611,14 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
             f"what they declare is not in the bill: {fg(no_reader)} — tell "
             f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
+    if embedded_code:
+        # #470: embedded code that is not read is named on every path, with
+        # the way to add it — never only on the empty-bill path.
+        items = "; ".join(fg(e) for e in embedded_code)
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] embedded code this collector does not read "
+            f"yet, not in the bill: {items} — declare what you ship of it in "
+            "jochwacht-deps.yaml.", soft_wrap=True))
     for warning in stats.build_warnings:
         # What a build directory could not prove is said, never only logged
         # (SY1), also when nothing else was found: a Yocto build behind a
@@ -672,14 +682,15 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 f"{len(stats.not_understood_files)} of them could not be understood "
                 "(named at the end)."
             )
-        elif unread:
+        elif unread or embedded_code:
             # #469: build files were read, but others have no reader (an
-            # ESP-IDF idf_component.yml naming lvgl): "nothing declared" and
+            # ESP-IDF idf_component.yml naming lvgl), or code is embedded
+            # without a package manager (#470): "nothing declared" and
             # "plausible" would describe a project the tool did not read.
             console.print(
                 "[yellow]No components found in what could be read.[/yellow]\n"
-                f"Read {stats.build_files_scanned} build file(s); build files this "
-                "collector has no reader for are named at the end."
+                f"Read {stats.build_files_scanned} build file(s); what this collector "
+                "does not read is named at the end."
             )
         else:
             # Build files read, genuinely nothing — self-contained.
