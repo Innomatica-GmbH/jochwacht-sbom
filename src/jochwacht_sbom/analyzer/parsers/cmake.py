@@ -109,7 +109,7 @@ _TLL_BLOCK = re.compile(
     r"target_link_libraries\s*\(([^)]+)\)",
     re.IGNORECASE,
 )
-_DASH_L_FLAG = re.compile(r"-l(\w[\w.+-]*)")  # stdc++ is one name
+_DASH_L_FLAG = re.compile(rf"-l({CMAKE_NAME})")  # stdc++ is one name (#486: one rule)
 
 # --- CMake module → library name mapping --------------------------------------
 
@@ -426,7 +426,7 @@ def fetch_content_declarations(content: str) -> list[FetchDeclaration]:
 # add_library/add_executable and wrappers such as qt_add_executable,
 # pico_add_library: the first argument is one of the project's own targets
 _TARGET_DEF = re.compile(r"\b\w*add_(?:library|executable)\s*\(\s*([^\s)]+)", re.IGNORECASE)
-_PROJECT = re.compile(r"\bproject\s*\(\s*([A-Za-z0-9_.+-]+)", re.IGNORECASE)
+_PROJECT = re.compile(rf"\bproject\s*\(\s*({CMAKE_NAME})", re.IGNORECASE)  # #486
 _LINK_CALL = re.compile(r"\b(target_link_libraries|link_libraries)\s*\(([^)]*)\)", re.IGNORECASE)
 _SET_CALL = re.compile(r"\bset\s*\(\s*(\w+)([^)]*)\)", re.IGNORECASE)
 _LIST_APPEND = re.compile(r"\blist\s*\(\s*APPEND\s+(\w+)([^)]*)\)", re.IGNORECASE)
@@ -438,7 +438,8 @@ _LINK_KEYWORDS = frozenset({
 })
 _LIBRARY_FILE = re.compile(
     r".*\.(?:a|la|lib|dll|dylib|framework|so(?:\.[0-9.]+)?)\Z", re.IGNORECASE)
-_LINK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*\Z")
+# #486: the one name rule of #475, no second regex for linked names
+_LINK_NAME = re.compile(rf"{CMAKE_NAME}\Z")
 _FUNCTION_EDGE = re.compile(r"\b(function|macro|endfunction|endmacro)\s*\(", re.IGNORECASE)
 _SET_FIRST = re.compile(r"\bset\s*\(\s*(\w+)\s+([^)]*)\)", re.IGNORECASE)
 _VAR_REF = re.compile(r"\$\{(\w+)\}")

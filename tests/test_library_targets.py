@@ -26,3 +26,20 @@ def test_targets_fold_into_the_library_whatever_its_case() -> None:
     out = _fold_library_targets(comps)
     assert [c.name for c in out] == ["lwIP", "curl"]
     assert out[0].properties["library-targets"] == "lwipallapps, lwipcore"
+
+
+def test_every_name_of_the_list_follows_the_one_rule() -> None:
+    # #486 (coordination: one name rule, #475): names and targets of
+    # sbom/data/library_targets.yaml are CMake names by CMAKE_NAME
+    import re
+    from pathlib import Path
+
+    import yaml
+
+    from jochwacht_sbom.analyzer.parsers.cmake import CMAKE_NAME
+
+    data = Path(__file__).resolve().parents[1] / "src" / "jochwacht_sbom" / "sbom" / "data"
+    doc = yaml.safe_load((data / "library_targets.yaml").read_text(encoding="utf-8"))
+    names = [n for lib in doc["libraries"] for n in (*lib["names"], *lib["targets"])]
+    assert names
+    assert [n for n in names if not re.fullmatch(CMAKE_NAME, n)] == []
