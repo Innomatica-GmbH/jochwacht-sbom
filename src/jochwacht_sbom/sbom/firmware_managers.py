@@ -90,13 +90,15 @@ def _registry(ecosystem: str, full: str, spec: str, *,
     )
 
 
-def _git(ecosystem: str, url: str, ref: str, name: str = "") -> Dependency:
+def _git(ecosystem: str, url: str, ref: str, name: str = "", *,
+         tag: bool = False) -> Dependency:
     """A component fetched from git: a tag or commit is its version, a
-    branch is named ``branch:<name>``, no ref says nothing."""
+    branch is named ``branch:<name>``, no ref says nothing. *tag*: the URL
+    says the ref is a tag (``refs/tags/``, a release download)."""
     parts = urlsplit(url)
     repo = parts.path.rstrip("/").removesuffix(".git")
     name = name or repo.rsplit("/", 1)[-1]
-    pinned = bool(ref) and is_pinned_revision(ref)
+    pinned = bool(ref) and (tag or is_pinned_revision(ref))
     version = ref.removeprefix("v") if pinned and re.match(r"v\d", ref) else (ref if pinned else "")
     if parts.netloc.lower() == "github.com" and repo.count("/") == 2:
         owner, project = repo.strip("/").split("/")
@@ -221,6 +223,48 @@ def read_idf_lock(path: Path) -> list[Dependency]:
 
 # -- PlatformIO and Arduino ---------------------------------------------------
 
+#: A GitHub download of a repository at a ref (#A, 05.12.2026): the archive
+#: of a tag, a branch or a commit, or an asset of a release (its tag).
+_GITHUB_ARCHIVE = re.compile(
+    r"^https?://(?:www\.)?github\.com/(?P<owner>[^/]+)/(?P<repo>[^/]+)/"
+    r"(?:archive/(?:refs/(?P<kind>tags|heads)/)?(?P<ref>.+?)\.(?:zip|tar\.gz|tgz)"
+    r"|releases/download/(?P<release>[^/]+)/[^/]+)$")
+
+#: GitLab's archive of a repository at a ref: …/<group>/<repo>/-/archive/<ref>/<file>
+_GITLAB_ARCHIVE = re.compile(
+    r"^https?://gitlab\.com/(?P<path>[^-][^?#]*?)/-/archive/(?P<ref>[^/]+)/[^/]+$")
+
+
+def _archive(url: str, name: str) -> Dependency:
+    """A ``lib_deps`` or ``platform`` archive URL. Its file name is no name:
+    ``…/archive/refs/tags/2.0.6.zip`` of two repositories is the same file
+    name, and as a name it merged two libraries into one (meshtastic)."""
+    gh = _GITHUB_ARCHIVE.match(url)
+    if gh:
+        repo = f"https://github.com/{gh['owner']}/{gh['repo']}"
+        if gh["release"]:
+            return _git("platformio", repo, gh["release"], name=name, tag=True)
+        if gh["kind"] == "heads":                    # a branch, even one named 1.0
+            return Dependency(name=name or gh["repo"], version="", ecosystem="platformio",
+                              purl=f"pkg:github/{quote(gh['owner'], safe='')}/"
+                                   f"{quote(gh['repo'], safe='')}",
+                              declared_range=f"branch:{gh['ref']}")
+        return _git("platformio", repo, gh["ref"], name=name, tag=gh["kind"] == "tags")
+    gl = _GITLAB_ARCHIVE.match(url)
+    if gl:
+        ref, pinned = gl["ref"], is_pinned_revision(gl["ref"])
+        repo = gl["path"].rsplit("/", 1)[-1]
+        return Dependency(
+            name=name or repo, version=ref.removeprefix("v") if pinned and re.match(r"v\d", ref)
+            else (ref if pinned else ""), ecosystem="platformio",
+            purl="pkg:gitlab/" + "/".join(quote(x, safe="") for x in gl["path"].split("/"))
+                 + (f"@{quote(ref, safe='.+-_~')}" if pinned else ""),
+            declared_range="" if pinned else f"branch:{ref}")
+    # another host: the URL itself tells it apart (purl download_url)
+    archive = urlsplit(url).path.rsplit("/", 1)[-1]
+    purl = _purl("", name or archive, "") + "?download_url=" + quote(url, safe="")
+    return Dependency(name=name or archive, version="", ecosystem="platformio", purl=purl)
+
 def _pio_entry(entry: str) -> Dependency | None:
     """One ``lib_deps`` entry or one ``library.json`` dependency."""
     entry = entry.strip()
@@ -233,13 +277,13 @@ def _pio_entry(entry: str) -> Dependency | None:
         name = ""
     if "://" in entry or entry.startswith("git@"):
         url, _, ref = entry.partition("#")
+        if not ref and re.search(r"\.(zip|tar\.gz|tgz)$|/releases/download/", url):
+            return _archive(url, name)
         if url.endswith(".git") or "github.com" in url or url.startswith("git@") or ref:
             if url.startswith("git@"):
                 url = "https://" + url[4:].replace(":", "/", 1)
             return _git("platformio", url, ref.strip(), name=name)
-        archive = urlsplit(url).path.rsplit("/", 1)[-1]
-        return Dependency(name=name or archive, version="", ecosystem="platformio",
-                          purl=_purl("", name or archive, ""))
+        return _archive(url, name)
     full, _, spec = entry.partition("@")
     if not full.strip():
         return None

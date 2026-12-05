@@ -47,9 +47,42 @@ lib_deps =
          "pkg:github/me-no-dev/ESPAsyncWebServer@v1.2.4", ""),
         ("lib", "", "pkg:github/someone/lib", "branch:main"),
         ("Wire", "", "pkg:generic/Wire", ""),
-        ("mylib", "", "pkg:generic/mylib", ""),
+        # #519: another host's archive keeps its URL apart
+        ("mylib", "", "pkg:generic/mylib?download_url=https%3A%2F%2Fexample.org%2Fmylib-1.0.zip",
+         ""),
         ("Adafruit GFX Library", "1.11.9",
          "pkg:generic/adafruit/Adafruit%20GFX%20Library@1.11.9", ""),
+    ]
+
+
+
+def test_archives_are_their_repository_at_a_ref(tmp_path: Path) -> None:
+    # #519: the file name of an archive is no name (meshtastic 093b8fd)
+    ini = _write(tmp_path, "platformio.ini", """
+[env]
+lib_deps =
+    https://github.com/adafruit/Adafruit_AHTX0/archive/refs/tags/2.0.6.zip
+    https://github.com/adafruit/Adafruit_BME680/archive/refs/tags/2.0.6.zip
+    https://github.com/meshtastic/OneButton/archive/fa352d668c53f290cfa480a5f79ad422cd828c70.zip
+    https://github.com/nanopb/nanopb/archive/0.4.93.zip
+    Adafruit NeoPixel=https://github.com/p3p/Adafruit_NeoPixel/archive/c6b319f447.zip
+    https://github.com/x/y/archive/refs/heads/1.0.tar.gz
+    https://github.com/o/plat/releases/download/55.03.312-1/plat.zip
+    https://gitlab.com/hamishcunningham/unphonelibrary/-/archive/meshtastic/u-meshtastic.zip
+    https://gitlab.com/g/sub/lib/-/archive/v1.2.0/lib-v1.2.0.tar.gz
+""")
+    sha = "fa352d668c53f290cfa480a5f79ad422cd828c70"
+    assert _rows(read_platformio_ini(ini)) == [
+        ("Adafruit_AHTX0", "2.0.6", "pkg:github/adafruit/Adafruit_AHTX0@2.0.6", ""),
+        ("Adafruit_BME680", "2.0.6", "pkg:github/adafruit/Adafruit_BME680@2.0.6", ""),
+        ("OneButton", sha, f"pkg:github/meshtastic/OneButton@{sha}", ""),
+        ("nanopb", "0.4.93", "pkg:github/nanopb/nanopb@0.4.93", ""),
+        ("Adafruit NeoPixel", "c6b319f447", "pkg:github/p3p/Adafruit_NeoPixel@c6b319f447", ""),
+        ("y", "", "pkg:github/x/y", "branch:1.0"),                 # a branch named 1.0
+        ("plat", "55.03.312-1", "pkg:github/o/plat@55.03.312-1", ""),   # a release's tag
+        ("unphonelibrary", "", "pkg:gitlab/hamishcunningham/unphonelibrary",
+         "branch:meshtastic"),
+        ("lib", "1.2.0", "pkg:gitlab/g/sub/lib@v1.2.0", ""),
     ]
 
 
