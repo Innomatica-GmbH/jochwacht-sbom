@@ -31,8 +31,10 @@ def test_dcm4che_below_a_tests_folder_is_judged_as_in_its_plain_place(
         shutil.copytree(DCM4CHE, where, ignore=shutil.ignore_patterns("SOURCE.md"))
     scopes = _scopes(bill(below))
     assert scopes == _scopes(bill(plain))
-    # the excerpt of the fixture: 2 required, 4 optional, none excluded
-    assert scopes == Counter({"optional": 4, "required": 2})
+    # the excerpt of the fixture: 3 required, 3 optional, none excluded
+    # (#505: commons-cli is a compile dependency of dcm4che-tool, required
+    # with its version open; the three optional are dcm4che's own modules)
+    assert scopes == Counter({"optional": 3, "required": 3})
 
 
 @pytest.mark.story(430)
