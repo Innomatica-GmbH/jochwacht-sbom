@@ -481,3 +481,49 @@ def test_a_bare_name_takes_its_owner_from_the_install_state_per_board(tmp_path: 
     assert got["pkg:generic/Servo"] == (["env:b"], {
         "not-resolved-reason": PIO_BARE_REASON + "; may be arduino-libraries/Servo"})
     assert got["pkg:generic/Other"][1] == {"not-resolved-reason": PIO_BARE_REASON}
+
+
+# -- #542: no build environment -----------------------------------------------
+
+def test_without_a_board_everything_declared_is_excluded(tmp_path: Path) -> None:
+    from jochwacht_sbom.sbom.firmware_managers import PIO_NO_BOARD_REASON, read_platformio_ini
+
+    ini = tmp_path / "platformio.ini"
+    ini.write_text("[libraries]\njson = bblanchon/ArduinoJson @ 7.0.4\n\n"
+                   "[env]\nlib_deps =\n  ${libraries.json}\n  knolleary/PubSubClient @ 2.8\n",
+                   encoding="utf-8")
+    deps = read_platformio_ini(ini)
+    assert sorted(d.name for d in deps) == ["ArduinoJson", "PubSubClient"]
+    assert {(d.scope, d.scope_reason) for d in deps} == {("excluded", PIO_NO_BOARD_REASON)}
+
+
+def test_an_extra_configs_pattern_without_a_file_is_named(tmp_path: Path) -> None:
+    # with a board: named, never "not understood"; the boards resolve as
+    # PlatformIO resolves them without that file (WLED's override file)
+    from jochwacht_sbom.core import tree
+    from jochwacht_sbom.sbom.firmware_managers import read_platformio_ini
+
+    tree.reset_unreadable()
+    ini = tmp_path / "platformio.ini"
+    ini.write_text("[platformio]\nextra_configs = boards/*.ini\n\n"
+                   "[base]\nlib_deps = o/X @ 1.0.0\n"
+                   "[env:uno]\nextends = base\n", encoding="utf-8")
+    deps = read_platformio_ini(ini)
+    assert [(d.name, d.scope) for d in deps] == [("X", "")]
+    assert tree.pio_extra_missing() == [(ini, "boards/*.ini")]
+    assert tree.not_understood() == []
+    tree.reset_unreadable()
+
+
+def test_without_a_board_the_missing_file_makes_the_bill_incomplete(tmp_path: Path) -> None:
+    from jochwacht_sbom.core import tree
+    from jochwacht_sbom.sbom.firmware_managers import read_platformio_ini
+
+    tree.reset_unreadable()
+    ini = tmp_path / "platformio.ini"
+    ini.write_text("[platformio]\nextra_configs = environments.ini\n\n"
+                   "[env]\nlib_deps = o/X @ 1.0.0\n", encoding="utf-8")
+    read_platformio_ini(ini)
+    [(_, why)] = tree.not_understood()
+    assert why == "extra_configs environments.ini: no file found, not read; no build environment"
+    tree.reset_unreadable()

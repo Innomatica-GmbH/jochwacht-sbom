@@ -372,7 +372,11 @@ is no longer offered; with `--send` they end with a message.
   Which board builds what is resolved as PlatformIO does: `extends`
   (the last named first), `[env]`, `${section.option}` and `${this.…}`,
   within `platformio.ini` and its `extra_configs`, nothing run; what no
-  board reaches is excluded ("platformio: used by no build environment"). `${sysenv.…}` and a cycle are
+  board reaches is excluded ("platformio: used by no build environment"). A
+  `platformio.ini` without any `[env:…]` builds nothing: all it declares is
+  excluded so. An `extra_configs` pattern that matches no file (a local
+  `platformio_override.ini`) is named in the run; PlatformIO reads none
+  either, so the boards resolve as it resolves them. `${sysenv.…}` and a cycle are
   not resolved: those entries stay as declared, and the run names it. A
   file that is the `extra_configs` of a `platformio.ini` above it is read
   with that one. A registry package and a fork's archive of the same name

@@ -71,6 +71,7 @@ def reset_unreadable() -> None:
     _REQUIREMENTS.clear()
     _REQ_INCOMPLETE.clear()
     _REQ_CONSTRAINTS.clear()
+    _PIO_EXTRA_MISSING.clear()
     _VERSION_MANAGED.clear()
     _POM_PARENTS_UNREAD.clear()
 
@@ -179,6 +180,21 @@ def note_requirements_constraints(path: Path) -> None:
 
 def requirements_constraints() -> list[Path]:
     return sorted(_REQ_CONSTRAINTS)
+
+
+#: #542: extra_configs patterns of a platformio.ini that match no file
+#: (WLED's platformio_override.ini, a user's local file): PlatformIO reads
+#: none either, so the bill is what it builds; the run names them.
+_PIO_EXTRA_MISSING: list[tuple[Path, str]] = []
+
+
+def note_pio_extra_missing(path: Path, pattern: str) -> None:
+    if (path, pattern) not in _PIO_EXTRA_MISSING:
+        _PIO_EXTRA_MISSING.append((path, pattern))
+
+
+def pio_extra_missing() -> list[tuple[Path, str]]:
+    return list(_PIO_EXTRA_MISSING)
 
 
 def requirements_files() -> list[tuple[Path, int, bool]]:
