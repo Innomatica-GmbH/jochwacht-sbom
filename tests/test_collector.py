@@ -133,3 +133,23 @@ def test_skip_list_drops_build_tools_never_declared(tmp_path: Path) -> None:
     assert ("doxygen", "declared") in names
     assert not any(n == "doxygen" and s != "declared" for n, s in names)
     assert any(n == "openssl" for n, _ in names)
+
+
+def test_the_build_output_wins_over_a_declared_recipe(tmp_path: Path) -> None:
+    # #525: a recipe of a layer is declared (optional); what the image
+    # manifest names is in the image (required), listed once
+    layer = tmp_path / "meta-x" / "recipes-x" / "alsa-conf"
+    layer.mkdir(parents=True)
+    (layer / "alsa-conf_1.2.15.3.bb").write_text('SUMMARY = "x"\n', encoding="utf-8")
+    (layer / "only-declared_2.0.bb").write_text('SUMMARY = "y"\n', encoding="utf-8")
+    (layer / "no-pv_git.bb").write_text('SUMMARY = "z"\n', encoding="utf-8")
+    d = tmp_path / "deploy" / "images" / "beaglebone"
+    d.mkdir(parents=True)
+    (d / "core-image.rootfs.manifest").write_text(
+        "alsa-conf cortexa8hf_neon 1.2.15.3\nno-pv cortexa8hf_neon 0.1+git0\n",
+        encoding="utf-8")
+    components, _ = collect_components(tmp_path)
+    got = sorted((c.name, c.version, c.scope, c.source_type) for c in components)
+    assert got == [("alsa-conf", "1.2.15.3", "", "build-output"),
+                   ("no-pv", "0.1+git0", "", "build-output"),
+                   ("only-declared", "2.0", "optional", "manifest")]
