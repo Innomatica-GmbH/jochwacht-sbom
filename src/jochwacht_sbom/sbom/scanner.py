@@ -218,6 +218,9 @@ class Dependency(BaseModel):
     #: A Python lockfile states a checksum per file (several wheels, no
     #: sdist) but none for the package as a whole: how many (0.22.0-a).
     file_hashes: int = Field(default=0, exclude=True)
+    #: #510: those checksums name no file (requirements --hash, Pipfile.lock):
+    #: which one is an sdist, which a wheel, is not stated
+    file_hashes_unnamed: bool = Field(default=False, exclude=True)
 
 
 def _make_purl(ecosystem: str, name: str, version: str) -> str:
@@ -1592,6 +1595,7 @@ def python_dist_hashes(dep: Dependency, files: list[tuple[str, object]]) -> None
     chosen = sdists[0] if len(sdists) == 1 else (stated[0] if len(stated) == 1 else None)
     if chosen is None:
         dep.file_hashes = len(stated)
+        dep.file_hashes_unnamed = not any(name for name, _ in stated)
         return
     dep.hashes = dict(chosen[1])
     if chosen[0]:
@@ -3755,6 +3759,8 @@ def merge_same(all_deps: list[Dependency]) -> list[Dependency]:
             kept.properties.setdefault("hash-file", dep.properties["hash-file"])
         for alg, value in dep.hashes.items():
             kept.hashes.setdefault(alg, value)
+        if not kept.file_hashes and dep.file_hashes:
+            kept.file_hashes_unnamed = dep.file_hashes_unnamed
         kept.file_hashes = 0 if kept.hashes else max(kept.file_hashes, dep.file_hashes)
         if "npm-alias" in kept.properties:
             if "npm-alias" not in dep.properties:

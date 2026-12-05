@@ -127,7 +127,9 @@ def test_pipfile_lock_and_requirements_with_hashes(tmp_path: Path) -> None:
     assert by["attrs"]["version"] == "23.2.0"
     assert "hashes" not in by["idna"] and "hashes" not in by["certifi"]
     assert "jochwacht:hash-file" not in _props(by["six"])    # pip names no file
-    assert "2 component(s) with a checksum per file" in out
+    # #510: pip and Pipfile.lock name no file, so no "wheels, no sdist"
+    assert "2 component(s) with several checksums without file names" in out
+    assert "checksum per file" not in out
 
 
 def test_a_cargo_lock_checksum_is_taken_over(tmp_path: Path) -> None:
