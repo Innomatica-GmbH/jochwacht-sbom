@@ -162,6 +162,10 @@ and is no longer read as one. The Go standard library stands as
 `pkg:golang/stdlib@<version>`, with the version of the toolchain or of
 `go.mod`, and where it came from.
 
+**Python development sections.** A package that stands only in the
+`develop` section of `Pipfile.lock` is excluded ("development only, not
+shipped"); one in `default` is required.
+
 **Maven scopes.** A dependency in `pom.xml` with `<scope>test</scope>` is
 excluded ("needed for tests only, not shipped"), `provided` too ("supplied
 by the runtime environment"), `system` as "local jar, not resolved";
