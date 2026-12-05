@@ -24,7 +24,6 @@ a name that is empty after stripping is not a component either.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -194,8 +193,6 @@ def is_suspect(
     name: str,
     version: str,
     ecosystem: str,
-    *,
-    db_known: Callable[[str], bool] | None = None,
 ) -> bool:
     """A parser false hit that must not enter the bill of materials.
 
@@ -220,8 +217,6 @@ def is_suspect(
         return True
     if _looks_like_library(name):
         return False
-    if db_known is not None and db_known(name):
-        return False  # OpenSSL / Boost / SDL — a real library the DB knows
     if name.isupper() and len(name) <= 5:
         return True  # DAG, SNF, TC — short acronym, DB-unknown
     if name.isalpha() and name[:1].isupper() and len(name) <= 12:
@@ -229,24 +224,8 @@ def is_suspect(
     return len(name) <= 2
 
 
-def _default_db_known(name: str) -> bool:
-    """Knowledge-DB / C-bridge presence check (any curated hit)."""
-    try:
-        from jochwacht_sbom.sbom.enrich import _lookup_cpp_fuzzy
-        from jochwacht_sbom.sbom.knowledge_db import lookup
-
-        if lookup("github", name) or lookup("generic", name):
-            return True
-        hit = _lookup_cpp_fuzzy(name)
-        return bool(hit.get("supplier") or hit.get("license") or hit.get("cpe"))
-    except Exception:  # noqa: BLE001 — classification must never break a scan
-        return False
-
-
 def classify_components(
     deps: list[Dependency],
-    *,
-    db_known: Callable[[str], bool] | None = None,
 ) -> tuple[list[Dependency], list[str]]:
     """Split scanned deps into (components, suspect names).
 
@@ -260,7 +239,6 @@ def classify_components(
 
     Returns ``(kept, suspect_names_sorted)``.
     """
-    known = db_known if db_known is not None else _default_db_known
     kept: list[Dependency] = []
     suspects: list[str] = []
     for dep in deps:
@@ -271,7 +249,7 @@ def classify_components(
                 dep.scope = "excluded"
             kept.append(dep)
             continue
-        if is_suspect(dep.name, dep.version, dep.ecosystem, db_known=known):
+        if is_suspect(dep.name, dep.version, dep.ecosystem, ):
             if dep.name:
                 suspects.append(dep.name)
             continue

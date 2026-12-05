@@ -13,9 +13,6 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
 from jochwacht_sbom.analyzer.normalize import LINK_NAME_PACKAGES, normalize_dep_name
 
 if TYPE_CHECKING:
@@ -43,30 +40,6 @@ _TIER5_NOISE = re.compile(
 def _is_tier5_noise(name: str) -> bool:
     """Check if a Tier 5 dep name is noise (file paths, CI artifacts)."""
     return bool(_TIER5_NOISE.match(name))
-
-
-#: Build-script name-token ecosystems — the only place the skip list
-#: may drop a dependency (see check/collector.py for the measurement).
-_NAME_ONLY_ECOSYSTEMS = frozenset({
-    "cmake", "meson", "make", "autotools", "configure", "generic",
-})
-
-
-def _skip_checker() -> Callable[[str], bool] | None:
-    """The curated skip list, if the knowledge DB is importable.
-
-    The list (build tools, system libs — 950 curated names like
-    ``threads``, ``git``, ``appleframeworks``) was enforced only by
-    tier 4; tier 2's structured parsers emitted the same pseudo-deps
-    unfiltered into every report (measured: 60+ of the 212 missing
-    occurrences in embedded-coverage run #3 were skip-listed names).
-    Enforcing it here, in the merge, covers every tier once.
-    """
-    try:
-        from jochwacht_sbom.sbom.knowledge_db import is_skipped
-    except ImportError:  # pragma: no cover - sbom extra not installed
-        return None
-    return is_skipped
 
 
 def _name_preference(name: str) -> tuple[int, int, str, str]:
@@ -140,8 +113,6 @@ def merge_results(
         Merged (dependencies, artifacts, internal_deps).
     """
     # --- Dependencies: deduplicate by normalized name, lowest tier wins ---
-    is_skipped = _skip_checker()
-
     # First pass: collect Tier 1-4 deps
     groups: dict[str, list[list[tuple[int, BuildFileDependency]]]] = {}
 
@@ -149,12 +120,6 @@ def merge_results(
         if result.tier >= 5:
             continue  # handle Tier 5 in second pass
         for dep in result.dependencies:
-            if (
-                is_skipped is not None
-                and getattr(dep, "ecosystem", "") in _NAME_ONLY_ECOSYSTEMS
-                and is_skipped(dep.name)
-            ):
-                continue
             key = normalize_dep_name(dep.name)
             libraries = groups.setdefault(key, [])
             for library in libraries:
@@ -180,12 +145,6 @@ def merge_results(
             continue
         for dep in result.dependencies:
             if _is_tier5_noise(dep.name):
-                continue
-            if (
-                is_skipped is not None
-                and getattr(dep, "ecosystem", "") in _NAME_ONLY_ECOSYSTEMS
-                and is_skipped(dep.name)
-            ):
                 continue
             key = normalize_dep_name(dep.name)
             if key not in groups:
