@@ -662,9 +662,11 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 "them once in jochwacht-deps.yaml and re-run.\n"
                 "Adjust exclusions via a committed .jochwachtignore."
             )
-        elif conditional:
+        elif any(c.ecosystem == "cmake" for c in conditional):
             # Build files WERE read; the default build has no components, but
-            # optional backends are available behind a build option.
+            # optional backends are available behind a build option. #537:
+            # the CMake text only for CMake options (a PlatformIO project
+            # whose every library is per board is no OpenSSL-or-LibreSSL case)
             names = ", ".join(sorted(c.name for c in conditional)[:4])
             console.print(
                 "[yellow]No components in the DEFAULT build.[/yellow]\n"
@@ -676,6 +678,11 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 "-DWITH_SSL=ON`) so jochwacht-sbom reads which you actually "
                 "use, or declare it in jochwacht-deps.yaml."
             )
+        elif conditional:
+            # #537: only conditional ones, none from CMake (PlatformIO boards,
+            # ESP-IDF rules, Buildroot defconfigs): the count line and the
+            # bill below name them
+            pass
         elif stats.not_understood_files:
             # #300: a file was not understood, so "nothing declared" and
             # "plausible" would describe a project the tool did not read.
@@ -734,14 +741,21 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         # is an error before anything else.
         if failed_readers:
             sys.exit(1)
-        sys.exit(2 if stats.build_files_scanned == 0 else 0)
+        if stats.build_files_scanned == 0:
+            sys.exit(2)
+        # #537 (coordination 05.12.2026): build files were read, so the run
+        # ends like every other — "Found 0 components (+n conditional)" and
+        # the bill written; never exit 0 without a file.
 
+    # #537: the conditional ones' ecosystems too (IRremoteESP8266: platformio)
+    counted_ecosystems = sorted({*stats.ecosystems,
+                                 *(c.ecosystem for c in conditional if c.ecosystem)})
     console.print(
         f"Found [bold]{len(real)}[/bold] components "
         # #525 (coordination 05.12.2026): the count names the conditional
         # ones too, nothing of the bill is missing from it
         f"{f'+{len(conditional)} conditional ' if conditional else ''}"
-        f"({', '.join(stats.ecosystems) or 'no ecosystem info'}) "
+        f"({', '.join(counted_ecosystems) or 'no ecosystem info'}) "
         f"in {stats.build_files_scanned} build files."
     )
     _say_copied(real)
