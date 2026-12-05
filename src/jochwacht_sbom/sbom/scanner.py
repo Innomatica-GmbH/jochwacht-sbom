@@ -277,15 +277,32 @@ _CONAN_REF = re.compile(
     r"(?:#(?P<rrev>[^#%\s]+))?(?:%(?P<ts>\S+))?")
 
 
+#: "name/[range]", "name/[range]@user", "name/[range]@user/channel" (#493)
+_CONAN_RANGE = re.compile(
+    r"(?P<name>[^/@#%\s\[]+)/\[(?P<range>[^\]]*)\]"
+    r"(?:@(?P<user>[^/#%\s]+)(?:/(?P<channel>[^#%\s]+))?)?(?:#\S+)?")
+
+
 def conan_dependency(ref: str) -> Dependency | None:
     """A Conan reference as a component: the version without ``@user/channel``
     and revision; user, channel and the recipe revision as purl qualifiers
     (``pkg:conan/zlib@1.2.11?channel=stable&rrev=…&user=conan``, keys sorted
     as the purl specification asks). ``_/_`` is Conan's "no user/channel"."""
+    ranged = _CONAN_RANGE.fullmatch(ref.strip())
+    if ranged:
+        # #493: a range is no version (coz "libelfin/[>=0.3]", masl
+        # "xtuml_sql/[>=1.0 <2]@xtuml" stood as the version "[>=0.3]"): the
+        # version stays open, the range is declared_range, @user/channel stay
+        # purl qualifiers as for a plain reference
+        qual = {k: ranged[k] for k in ("user", "channel") if ranged[k] and ranged[k] != "_"}
+        purl = f"pkg:conan/{ranged['name']}"
+        if qual:
+            purl += "?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in sorted(qual.items()))
+        return Dependency(name=ranged["name"], version="", ecosystem="conan", purl=purl,
+                          declared_range=ranged["range"].strip())
     m = _CONAN_REF.fullmatch(ref.strip())
     if not m:
-        # Not a plain reference (a version range "zlib/[>=1.2 <2]"): name and
-        # what stands as version, as before; a range never becomes a purl version.
+        # Not a plain reference: name and what stands as version, as before.
         name, _, rest = ref.strip().partition("/")
         version = rest.split("@")[0].split("#")[0].strip()
         if not name or not version:
@@ -337,6 +354,16 @@ def scan_conan_lock(path: Path) -> list[Dependency]:
     return deps
 
 
+#: The sections of conanfile.txt that require packages, and why a section
+#: does not ship (#493): [build_requires] is Conan 1's name of [tool_requires].
+_CONAN_SECTIONS = {
+    "[requires]": "",
+    "[build_requires]": "a tool to build with, not shipped",
+    "[tool_requires]": "a tool to build with, not shipped",
+    "[test_requires]": "needed for tests only, not shipped",
+}
+
+
 def scan_conanfile_txt(path: Path) -> list[Dependency]:
     """Parse a conanfile.txt [requires] section."""
     deps: list[Dependency] = []
@@ -347,16 +374,23 @@ def scan_conanfile_txt(path: Path) -> list[Dependency]:
         logger.warning("Failed to read %s: %s", path, exc)
         return deps
 
+    section = ""
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("#"):
             continue
         if stripped.startswith("["):
-            in_requires = stripped.lower() in ("[requires]", "[build_requires]")
+            section = stripped.lower()
+            in_requires = section in _CONAN_SECTIONS
             continue
         if in_requires and "/" in stripped:
-            dep = conan_dependency(stripped)
+            dep = conan_dependency(stripped.split("#", 1)[0].strip()
+                                   if " #" in stripped else stripped)
             if dep is not None:
+                # #493: what only building or testing needs is not shipped
+                if _CONAN_SECTIONS[section]:
+                    dep.scope = "excluded"
+                    dep.scope_reason = f"conanfile.txt {section}: {_CONAN_SECTIONS[section]}"
                 deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
