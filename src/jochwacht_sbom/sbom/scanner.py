@@ -780,6 +780,14 @@ def scan_poetry_lock(
 
     # Poetry < 1.5 lists the files under [metadata.files], by package name.
     legacy = (data.get("metadata") or {}).get("files") or {}
+    # #506: the extras that name a package (textual: syntax → tree-sitter …)
+    extras_of: dict[str, list[str]] = {}
+    raw_extras = data.get("extras")
+    for extra, members in (raw_extras.items() if isinstance(raw_extras, dict) else []):
+        for member in members if isinstance(members, list) else []:
+            if isinstance(member, str):
+                key = _normalise_package_name(re.split(r"[\s(\[<>=!~;]", member, maxsplit=1)[0])
+                extras_of.setdefault(key, []).append(str(extra))
     for pkg in data.get("package", []):
         name = pkg.get("name", "")
         version = pkg.get("version", "")
@@ -803,6 +811,12 @@ def scan_poetry_lock(
                 dep.scope = "excluded"
                 dep.scope_reason = (f"poetry.lock group {', '.join(groups)}: "
                                     "development only, not shipped")
+            elif pkg.get("optional") is True:
+                # #506: installed only with an extra of the project
+                named = extras_of.get(_normalise_package_name(name), [])
+                dep.scope = "optional"
+                dep.condition = ("poetry.lock: extra " + ", ".join(sorted(named))
+                                 if named else "poetry.lock: optional = true (an extra)")
             # Poetry writes ONE marker string per package ("markers = …").
             _apply_markers(dep, [str(pkg.get("markers") or "")], target_envs, path)
             files = pkg.get("files")
