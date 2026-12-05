@@ -41,6 +41,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from jochwacht_sbom.analyzer.parsers.cmake import CMAKE_NAME
 from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.file_limit import MAX_BUILD_FILE, note_skipped, too_large
 from jochwacht_sbom.core.log import get_logger
@@ -413,23 +414,24 @@ _SKIP_FIND: frozenset[str] = frozenset({
     "GTest", "Doxygen",
 })
 
-_FIND_ARG_NAME = re.compile(r"^\s*(\w+)(?:\s+(\d[\w._-]*))?")
+#: Names follow analyzer/parsers/cmake.CMAKE_NAME, the one rule (#475).
+_FIND_ARG_NAME = re.compile(rf"^\s*({CMAKE_NAME})(?:\s+(\d[\w._-]*))?")
 # The following mirror analyzer/parsers/cmake.py EXACTLY so the names line up
 # with the pipeline's — _apply_cmake_conditions matches on (source_file, name).
 _ARG_FIND_LIBRARY = re.compile(
-    r"^\s*\w+(?:\s+(?:REQUIRED|QUIET))*\s+(?:NAMES?\s+)?(\w+)", re.IGNORECASE,
+    rf"^\s*\w+(?:\s+(?:REQUIRED|QUIET))*\s+(?:NAMES?\s+)?({CMAKE_NAME})", re.IGNORECASE,
 )
 _ARG_FIND_PATH = re.compile(
-    r"^\s*\w+\s+(?:NAMES?\s+)?([a-zA-Z0-9_]+)/", re.IGNORECASE,
+    rf"^\s*\w+\s+(?:NAMES?\s+)?({CMAKE_NAME})/", re.IGNORECASE,
 )
 _ARG_PKG = re.compile(
     r"^\s*\w+"
     r"(?:\s+(?:REQUIRED|QUIET|IMPORTED_TARGET|NO_CMAKE_PATH|"
     r"NO_CMAKE_ENVIRONMENT_PATH))*"
-    r"\s+['\"]?([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)",
+    rf"\s+['\"]?({CMAKE_NAME})",
     re.IGNORECASE,
 )
-_ARG_CHECK_LIB = re.compile(r"^\s*(\w+)", re.IGNORECASE)
+_ARG_CHECK_LIB = re.compile(rf"^\s*({CMAKE_NAME})", re.IGNORECASE)
 #: Generic find_path header prefixes that are not library names.
 _FIND_PATH_GENERIC: frozenset[str] = frozenset({
     "include", "src", "lib", "usr", "opt", "sys",
