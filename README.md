@@ -376,7 +376,13 @@ is no longer offered; with `--send` they end with a message.
   not resolved: those entries stay as declared, and the run names it. A
   file that is the `extra_configs` of a `platformio.ini` above it is read
   with that one. A registry package and a fork's archive of the same name
-  are two components (#519).
+  are two components (#519). A registry library named without its owner
+  (`Servo`) is never matched by name alone (#527): PlatformIO takes a
+  framework's library of that name first. It becomes `owner/name` only in
+  the boards whose install state says so (`.pio/libdeps/<env>/<lib>/.piopm`,
+  `jochwacht:registry-owner-from`); elsewhere it stays with the reason and
+  the `owner/name` of the project it may be. `owner/library/name` is
+  `owner/name`.
   `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
