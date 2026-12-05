@@ -223,3 +223,29 @@ dependencies:
         "board": ("optional", "require: no"),
         "private": ("", ""),
     }
+
+
+def test_a_lock_wins_over_rules_in_the_manifest(tmp_path: Path) -> None:
+    # #520: the lock is resolved for its target; the manifest's rules are
+    # not read where one covers it, its entry is what the lock says
+    from jochwacht_sbom.sbom.scanner import scan_directory_recursive
+
+    _write(tmp_path, "main/idf_component.yml", """
+dependencies:
+  espressif/ip101:
+    version: "^1.1.0"
+    rules:
+      - if: "target in [esp32p4]"
+""")
+    _write(tmp_path, "dependencies.lock", """
+dependencies:
+  espressif/ip101:
+    component_hash: null
+    source: {registry_url: "https://components.espressif.com", type: service}
+    version: 1.2.0
+manifest_hash: x
+target: esp32p4
+version: 2.0.0
+""")
+    deps = [d for d in scan_directory_recursive(tmp_path, max_depth=5) if d.name == "ip101"]
+    assert [(d.version, d.scope, d.condition) for d in deps] == [("1.2.0", "required", "")]
