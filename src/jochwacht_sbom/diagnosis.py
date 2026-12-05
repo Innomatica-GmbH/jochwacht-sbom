@@ -263,7 +263,16 @@ def write_report(report: dict[str, object], *, near: Path) -> Path:
         return Path(name)
 
 
-def find_unsupported_markers(path: Path, *, max_depth: int = 5) -> dict[str, int]:
+#: Files a reader exists for that runs only with --with-tools and the
+#: package manager installed (#492): without it they are read by nothing.
+TOOL_ONLY_MARKERS: dict[str, tuple[str, ...]] = {
+    "conanfile.py": ("conanfile.py",),
+}
+
+
+def find_unsupported_markers(path: Path, *, max_depth: int = 5,
+                             markers: dict[str, tuple[str, ...]] | None = None,
+                             ) -> dict[str, int]:
     """Count marker files of build systems we do not read, by OUR label.
 
     Walks the tree with the same rules as the dependency scan (hidden and
@@ -282,7 +291,7 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5) -> dict[str, int
     counts: dict[str, int] = {}
 
     def _label(name: str) -> str | None:
-        for label, globs in UNSUPPORTED_MARKERS.items():
+        for label, globs in (UNSUPPORTED_MARKERS if markers is None else markers).items():
             if any(fnmatch.fnmatchcase(name, g) for g in globs):
                 return label
         return None

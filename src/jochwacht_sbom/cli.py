@@ -21,6 +21,7 @@ or compared when --wait is over, 3 = ingest_failed.
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -539,6 +540,12 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # "Bausystem nicht unterstützt": markers of build systems we do not read
     # yet, counted by our own labels — a roadmap line, never a defect.
     unread = diagnosis.find_unsupported_markers(path)
+    # #492: Conan recipes are Python; the conan-graph reader runs only with
+    # --with-tools and Conan installed, and only on the recipe at the top
+    recipes = diagnosis.find_unsupported_markers(
+        path, markers=diagnosis.TOOL_ONLY_MARKERS).get("conanfile.py", 0)
+    if recipes and with_tools and shutil.which("conan") and (path / "conanfile.py").is_file():
+        recipes -= 1
     # #470: submodules, fetches, west imports, copied libraries, vendor/
     embedded_code = embedded.find_embedded(path)
     # Conditional alternatives travel MARKED, not as components.
@@ -611,6 +618,14 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
             f"what they declare is not in the bill: {fg(no_reader)} — tell "
             f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
+    if recipes:
+        # #492: masl 7a59e1f has 39 conanfile.py; none was read, and nothing
+        # said so
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] Conan recipes not read ({recipes} conanfile.py), "
+            "what they require is not in the bill: a recipe is Python and is read only "
+            "with --with-tools and Conan installed, then only the one at the top of the "
+            "scanned folder.", soft_wrap=True))
     if embedded_code:
         # #470: embedded code that is not read is named on every path, with
         # the way to add it — never only on the empty-bill path.
