@@ -28,14 +28,15 @@ def _libraries(comps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 @pytest.mark.story(523)
 def test_meshtastic_board_libraries_are_optional(bill: Any) -> None:
     libs = _libraries(bill(FIX / "meshtastic_093b8fd").components)
-    assert Counter(c["scope"] for c in libs) == Counter({"required": 88, "optional": 52})
+    # since #532 extends and ${…} are followed: 9 of 140 for all 285 boards
+    assert Counter(c["scope"] for c in libs) == Counter({"required": 9, "optional": 131})
     by = {c["name"]: c for c in libs}
     assert props(by["STK8xxx-Accelerometer"])["jochwacht:condition"] == \
         "env:radiomaster_900_bandit"
     purls = {c["purl"]: c for c in libs}
     epd = purls["pkg:github/meshtastic/GxEPD2@c7eb4c3c167cf396ef4f541cc5d4c6aa42f3c46b"]
     boards = [p["value"] for p in epd["properties"] if p["name"] == "jochwacht:condition"]
-    assert len(boards) == 18 and len(set(boards)) == 18
+    assert len(boards) == 19 and len(set(boards)) == 19      # #532: PlatformIO says 19
     assert all(b.startswith("env:") and "," not in b for b in boards)
     assert by["OneButton"]["scope"] == "required"            # [env]: every board
 
@@ -67,7 +68,7 @@ def test_the_upload_carries_one_condition_per_board(tmp_path: Any) -> None:
              if c.get("purl") == "pkg:github/meshtastic/GxEPD2@"
                                  "c7eb4c3c167cf396ef4f541cc5d4c6aa42f3c46b"]
     boards = [p["value"] for p in epd["properties"] if p["name"] == "jochwacht:condition"]
-    assert len(boards) == 18 and all("," not in b for b in boards)
+    assert len(boards) == 19 and all("," not in b for b in boards)
     every = [p["value"] for c in doc["components"] for p in c.get("properties", [])
              if p["name"] == "jochwacht:condition" and p["value"].startswith("env:")]
     assert every and not [v for v in every if "," in v]       # no joined list anywhere
