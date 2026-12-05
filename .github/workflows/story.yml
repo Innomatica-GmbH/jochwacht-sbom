@@ -33,6 +33,24 @@ jobs:
           git clone --quiet --depth 1 --branch v1.11.3 https://github.com/coredns/coredns.git "$RUNNER_TEMP/coredns"
           ( cd "$RUNNER_TEMP/coredns" && go mod download )
           echo "JW_STORY_COREDNS=$RUNNER_TEMP/coredns" >> "$GITHUB_ENV"
+      # story(471): real git work trees. pico-sdk 2.1.1 with lwIP and mbedTLS
+      # checked out and their tags fetched, as `git submodule update` leaves
+      # them; the other three submodules stay not checked out. paho.mqtt.cpp
+      # at 561db58 with its submodule not checked out.
+      - name: pico-sdk and paho.mqtt.cpp for the submodule story
+        if: env.STORY == 'all' || env.STORY == '471'
+        shell: bash
+        run: |
+          P="$RUNNER_TEMP/pico-sdk"
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch 2.1.1 https://github.com/raspberrypi/pico-sdk.git "$P"
+          git -C "$P" submodule --quiet update --init --depth 1 lib/lwip lib/mbedtls
+          for m in lwip mbedtls; do git -C "$P/lib/$m" fetch --quiet --depth 1 --tags origin; done
+          C="$RUNNER_TEMP/paho.mqtt.cpp"
+          git init --quiet "$C"
+          git -C "$C" fetch --quiet --depth 1 https://github.com/eclipse/paho.mqtt.cpp.git 561db58ddc4b2f9fdf652cd072a87bba0e274923
+          git -C "$C" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          echo "JW_STORY_PICO=$P" >> "$GITHUB_ENV"
+          echo "JW_STORY_PAHO_CPP=$C" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |

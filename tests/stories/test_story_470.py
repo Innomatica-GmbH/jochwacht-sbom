@@ -35,11 +35,11 @@ def _embedded_line(output: str) -> str:
 def test_the_submodules_and_fetches_of_pico_sdk(tmp_path: Path, bill: Any) -> None:
     b = bill(_copy("pico_sdk_2.1.1", tmp_path / "pico-sdk"))
     assert _embedded_line(b.output) == INCOMPLETE + "; ".join([
-        "submodule lib/tinyusb (not read)",
-        "submodule lib/cyw43-driver (not read)",
-        "submodule lib/lwip (not read)",
-        "submodule lib/mbedtls (not read)",
-        "submodule lib/btstack (not read)",
+        "submodule lib/tinyusb (pinned commit unknown)",
+        "submodule lib/cyw43-driver (pinned commit unknown)",
+        "submodule lib/lwip (pinned commit unknown)",
+        "submodule lib/mbedtls (pinned commit unknown)",
+        "submodule lib/btstack (pinned commit unknown)",
         "CMake ExternalProject_Add doc-pico-examples in docs/CMakeLists.txt (not read)",
         # both branches of its if() fetch the same: named once
         "CMake FetchContent_Populate pico_sdk in external/pico_sdk_import.cmake (not read)",
@@ -83,7 +83,9 @@ def test_the_submodule_of_paho_mqtt_cpp_beside_components(tmp_path: Path,
                                                           bill: Any) -> None:
     b = bill(_copy("paho_mqtt_cpp_561db58", tmp_path / "paho.mqtt.cpp"))
     assert b.components  # the hint comes on the path with a bill too
-    assert b.last_line == INCOMPLETE + "submodule externals/paho.mqtt.c (not read)" + HINT
+    # a copy is no git work tree: the pinned commit is unknown (#471 reads it)
+    assert b.last_line == (INCOMPLETE + "submodule externals/paho.mqtt.c (pinned commit "
+                           "unknown)" + HINT)
 
 
 @pytest.mark.story(470)
