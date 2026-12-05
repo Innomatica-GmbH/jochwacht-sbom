@@ -1158,18 +1158,45 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
                           purl=f"pkg:vcpkg/{name}",
                           declared_range=f">={minimum}" if minimum else "")
 
+    def entries(raw: object) -> list[tuple[str, str]]:
+        out = []
+        for entry in raw if isinstance(raw, list) else []:
+            if isinstance(entry, str):
+                out.append((entry, ""))
+            elif isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                out.append((entry["name"], str(entry.get("version>=", "") or "")))
+        return out
+
     listed: set[str] = set()
-    raw_deps = data.get("dependencies", [])
-    for entry in raw_deps if isinstance(raw_deps, list) else []:
-        if isinstance(entry, str):
-            name, minimum = entry, ""
-        elif isinstance(entry, dict) and isinstance(entry.get("name"), str):
-            name, minimum = entry["name"], str(entry.get("version>=", "") or "")
-        else:
-            continue
+    for name, minimum in entries(data.get("dependencies", [])):
         if name and name not in listed:
             listed.add(name)
             deps.append(component(name, minimum))
+    # #497: the dependencies of a feature (vowpal_wabbit "tests": gtest,
+    # "lda": boost-math) were not read. A feature on by default
+    # (default-features) is built: its dependencies are required. Any other
+    # is built only when asked for: optional, with the feature as the
+    # condition. A direct dependency wins; a feature naming the port itself
+    # (to switch on another of its features) is no dependency.
+    own = data.get("name")
+    raw_default = data.get("default-features", [])
+    default = {f if isinstance(f, str) else f.get("name") for f in
+               (raw_default if isinstance(raw_default, list) else [])
+               if isinstance(f, (str, dict))}
+    raw_features = data.get("features", {})
+    features = raw_features if isinstance(raw_features, dict) else {}
+    for feature in sorted(features, key=lambda f: (f not in default, f)):
+        body = features[feature]
+        for name, minimum in entries(body.get("dependencies") if isinstance(body, dict) else []):
+            if not name or name in listed or name == own:
+                continue
+            listed.add(name)
+            dep = component(name, minimum)
+            dep.properties["vcpkg-feature"] = feature
+            if feature not in default:
+                dep.scope = "optional"
+                dep.condition = f"vcpkg.json: feature {feature}"
+            deps.append(dep)
     # An override of a port that is no direct dependency pins it wherever the
     # graph pulls it in; whether it does is not proven without vcpkg itself.
     for name in sorted(set(overrides) - listed):
