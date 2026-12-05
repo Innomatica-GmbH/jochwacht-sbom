@@ -69,7 +69,8 @@ def test_the_west_import_of_the_zephyr_example(tmp_path: Path, bill: Any) -> Non
     b = bill(_copy("zephyr_example_application_38a6d9b", tmp_path / "app"))
     # boards/vendor/ is the project's own board (board.yml), not vendored code
     assert b.last_line == (INCOMPLETE + "west import zephyr: cmsis_6, hal_nordic, hal_stm32 "
-                           "in west.yml (not followed)" + HINT)
+                           "in west.yml (not followed: no west workspace (.west) around it)"
+                           + HINT)
 
 
 @pytest.mark.story(470)

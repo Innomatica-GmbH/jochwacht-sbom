@@ -1217,11 +1217,12 @@ def scan_gitmodules(path: Path) -> list[Dependency]:
     return read(path)  # type: ignore[return-value]
 
 
-def scan_west_manifest(path: Path) -> list[Dependency]:
-    """Parse a Zephyr ``west.yml`` — shared code in :mod:`jochwacht_sbom.sbom.west`."""
+def scan_west_manifest(path: Path, root: Path | None = None) -> list[Dependency]:
+    """Parse a Zephyr ``west.yml`` — shared code in :mod:`jochwacht_sbom.sbom.west`.
+    Its imports are followed inside *root*, the scanned folder (#472)."""
     from jochwacht_sbom.sbom.west import read_west_manifest
 
-    return read_west_manifest(path)
+    return read_west_manifest(path, root)
 
 
 def scan_jochwacht_deps(path: Path) -> list[Dependency]:
@@ -3029,6 +3030,10 @@ def scan_directory(
             if scanner_key == "cmake":
                 all_deps.extend(_read_with(
                     "cmake", filename, scan_cmake, filepath, cmake_ctx=cmake_ctx,
+                ))
+            elif scanner_key == "west_manifest":
+                all_deps.extend(_read_with(
+                    scanner_key, filename, scan_west_manifest, filepath, root=tree_root,
                 ))
             elif scanner_key == "idf_manifest":
                 # a dependencies.lock above it wins (#473)
