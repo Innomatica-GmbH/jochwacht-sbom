@@ -738,6 +738,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         f"({', '.join(stats.ecosystems) or 'no ecosystem info'}) "
         f"in {stats.build_files_scanned} build files."
     )
+    _say_copied(real)
     if stats.own_project_entries:
         own = stats.own_project_entries
         # #431: a multi-module Maven tree names dozens (dcm4che: 90) — the
@@ -998,6 +999,31 @@ def _write_stdout(data: bytes) -> None:
             f"device is full. The output is incomplete; nothing was sent. The whole "
             f"upload as a file: --output FILE.", soft_wrap=True)
         sys.exit(1)
+
+
+def _say_copied(real: list[CheckComponent]) -> None:
+    """#476: copied libraries, each with the version its file states and
+    where; that version is the file's, the release may differ."""
+    from jochwacht_sbom.sbom.copied import FILE_VERSION_NOTE, NO_VERSION
+
+    # a checked-out submodule's version from its files says the same
+    copies = [c for c in real if {"copied-source", "version-note"} & set(c.properties or {})]
+    if not copies:
+        return
+    items = []
+    for c in copies[:6]:
+        where = c.properties.get("version-source", "")
+        if c.version:
+            items.append(f"{fg(c.name)} {fg(c.version)} ({fg(where)})")
+        else:
+            items.append(f"{fg(c.name)} in {fg(c.properties.get('copied-source', ''))} "
+                         f"without a version ({NO_VERSION})")
+    more = f"; and {len(copies) - 6} more" if len(copies) > 6 else ""
+    kinds = {"copied libraries" if "copied-source" in c.properties else "submodules"
+             for c in copies}
+    label = " and ".join(sorted(kinds)).capitalize()
+    console.print(f"{label} ({len(copies)}), {FILE_VERSION_NOTE}: "
+                  + "; ".join(items) + more + ".", soft_wrap=True)
 
 
 def _say_without_version(real: list[CheckComponent], incomplete: list[str],

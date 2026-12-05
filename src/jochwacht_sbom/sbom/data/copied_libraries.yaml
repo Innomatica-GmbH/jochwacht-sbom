@@ -1,23 +1,86 @@
-# Libraries projects copy into their own tree (third_party/, lib/, …) instead
-# of taking them from a package manager. jochwacht-sbom only, not shared with
-# the suite. #470 names a copy so it is not missing without a word; #476 adds
-# where each one states its version.
+# Libraries projects copy into their own tree (third_party/, lib/, vendor/, …)
+# instead of taking them from a package manager, and where each one states
+# its version. jochwacht-sbom only, not shared with the suite. #470 found the
+# copies, #476 puts them into the bill with the version their files state.
 #
 # detect: files relative to the library's root folder; the folder holding one
 # of them is a copy. A source file, not a header: a lone header is often only
 # there to compile against a library the system ships (sqlite3.h).
 # Checked on every release tag (measurement 05.12.2026): each file exists from
 # the oldest release named here to the newest.
+#
+# version: where the version stands, relative to the library's root; the
+# first place that gives one wins. Forms:
+#   parts:  #define macros, joined with "." (CJSON_VERSION_MAJOR …)
+#   string: one #define with the version as a string (SQLITE_VERSION "3.46.1")
+#   cmake:  set(VAR "1") in a CMake file, joined with "."
+#   files:  files holding one number each, joined with "."
+#   key:    key=value line (library.properties)
+#   rc:     lwIP's release-candidate macro: 255 (LWIP_RC_RELEASE) is a
+#           release; 1 … 254 a release candidate ("2.0.0rc2")
+# deviations: releases whose files state another version (measured on the
+# tags); the customer is told the version is the file's, not the release's.
 libraries:
   - name: cJSON
+    purl: pkg:generic/cjson
     detect: [cJSON.c]                    # v1.0.0 … v1.7.19
+    version:
+      - parts: {file: cJSON.h, macros: [CJSON_VERSION_MAJOR, CJSON_VERSION_MINOR,
+                                        CJSON_VERSION_PATCH]}   # v1.2.1 … v1.7.19
+    deviations: >-
+      none measured from v1.2.1 to v1.7.19; v1.0.0 to v1.2.0 state no version
+      in the header.
+
   - name: sqlite
+    purl: pkg:generic/sqlite
     detect: [sqlite3.c]                  # the amalgamation
+    version:
+      - string: {file: sqlite3.h, macro: SQLITE_VERSION}
+    deviations: >-
+      3.1.0 and 3.1.1 state 3.1.0alpha and 3.1.1beta (source tree); checked in
+      the amalgamations 3.31.1, 3.46.1 and 3.54.1.
+
   - name: mbedTLS
+    purl: pkg:generic/mbedtls
     detect: [library/ssl_tls.c]          # mbedtls-1.3.10 … v4.3.0
+    version:
+      - string: {file: include/mbedtls/build_info.h,
+                 macro: MBEDTLS_VERSION_STRING}          # 3.0.0 … 4.3.0
+      - string: {file: include/mbedtls/version.h,
+                 macro: MBEDTLS_VERSION_STRING}          # 2.0.0 … 2.28.10
+      - string: {file: include/polarssl/version.h,
+                 macro: POLARSSL_VERSION_STRING}         # 1.3.10 … 1.3.22
+    deviations: >-
+      mbedtls-2.7.13 states 2.7.12, 2.16.4 states 2.16.3, 2.18.1 states 2.18.0,
+      2.20.0 states 2.19.1. From 4.x the cryptography is TF-PSA-Crypto with its
+      own version.
+
   - name: lwIP
+    purl: pkg:generic/lwip
     detect: [src/core/tcp.c]             # STABLE-1_3_0 … STABLE-2_2_1_RELEASE
+    version:
+      - parts: {file: src/include/lwip/init.h,
+                macros: [LWIP_VERSION_MAJOR, LWIP_VERSION_MINOR, LWIP_VERSION_REVISION],
+                rc: LWIP_VERSION_RC}     # STABLE-1_3_1 … STABLE-2_2_1
+    deviations: >-
+      STABLE-2_0_2_RELEASE states 2.0.1, STABLE-2_0_0_RC1 states 1.5.0;
+      STABLE-1_4_1 states RC 0 (development) for a release; up to STABLE-1_3_0
+      there is no version in the code.
+
   - name: paho.mqtt.c
+    purl: pkg:generic/paho.mqtt.c
     detect: [src/MQTTAsync.c]            # v1.0 … v1.3.16
+    version:
+      - files: [version.major, version.minor, version.patch]   # v1.3.2 … v1.3.16
+      - cmake: {file: CMakeLists.txt, vars: [PAHO_VERSION_MAJOR, PAHO_VERSION_MINOR,
+                                             PAHO_VERSION_PATCH]}  # v1.1.0 … v1.3.1
+    deviations: >-
+      v1.1.0 states 1.0.3, v1.3.3 states 1.3.2. A copy of src/ alone carries no
+      version: it stands in the root.
+
   - name: paho.mqtt.embedded-c
+    purl: pkg:generic/paho.mqtt.embedded-c
     detect: [MQTTPacket/src/MQTTPacket.c]
+    version:
+      - key: {file: library.properties, key: version}
+    deviations: not measured on the tags.

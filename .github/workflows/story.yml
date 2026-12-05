@@ -38,7 +38,7 @@ jobs:
       # them; the other three submodules stay not checked out. paho.mqtt.cpp
       # at 561db58 with its submodule not checked out.
       - name: pico-sdk and paho.mqtt.cpp for the submodule story
-        if: env.STORY == 'all' || env.STORY == '471'
+        if: env.STORY == 'all' || env.STORY == '471' || env.STORY == '476'
         shell: bash
         run: |
           P="$RUNNER_TEMP/pico-sdk"
@@ -51,6 +51,26 @@ jobs:
           git -C "$C" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           echo "JW_STORY_PICO=$P" >> "$GITHUB_ENV"
           echo "JW_STORY_PAHO_CPP=$C" >> "$GITHUB_ENV"
+      # story(476): the sqlite amalgamation 3.46.1 as sqlite.org ships it
+      # (checksum of the download of 05.12.2026), and paho.mqtt.cpp 561db58
+      # with externals/paho.mqtt.c checked out, as `git submodule update`
+      # leaves it. The story also uses the clone of 471 above.
+      - name: sqlite and a checked-out paho.mqtt.c for the copy story
+        if: env.STORY == 'all' || env.STORY == '476'
+        shell: bash
+        run: |
+          S="$RUNNER_TEMP/sqlite"
+          mkdir -p "$S"
+          curl -sSfL -o "$S/a.zip" https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
+          echo "77823cb110929c2bcb0f5d48e4833b5c59a8a6e40cdea3936b99e199dbbe5784  $S/a.zip" | sha256sum -c -
+          unzip -q "$S/a.zip" -d "$S"
+          C="$RUNNER_TEMP/paho.mqtt.cpp-sub"
+          git init --quiet "$C"
+          git -C "$C" fetch --quiet --depth 1 https://github.com/eclipse/paho.mqtt.cpp.git 561db58ddc4b2f9fdf652cd072a87bba0e274923
+          git -C "$C" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          git -C "$C" submodule --quiet update --init --depth 1 externals/paho.mqtt.c
+          echo "JW_STORY_SQLITE=$S/sqlite-amalgamation-3460100" >> "$GITHUB_ENV"
+          echo "JW_STORY_PAHO_CPP_SUB=$C" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |

@@ -54,13 +54,12 @@ def test_a_checked_out_submodule_is_named_once(tmp_path: Path, bill: Any) -> Non
 
 @pytest.mark.story(470)
 def test_the_copied_libraries_of_liteos_lab(tmp_path: Path, bill: Any) -> None:
+    # #476 reads them: in the bill with their versions (story 476), no longer
+    # named as missing
     b = bill(_copy("liteos_lab_f261f6b", tmp_path / "LiteOS_Lab"))
-    assert _embedded_line(b.output) == INCOMPLETE + "; ".join([
-        "copied source cJSON (cJSON, version unknown)",
-        "copied source network/dtls/mbedtls/mbedtls-2.16.2 (mbedTLS, version unknown)",
-        "copied source network/mqtt/paho_mqtt/paho (paho.mqtt.embedded-c, version unknown)",
-        "copied source network/tcpip/lwip_socket/lwip-2.0.3 (lwIP, version unknown)",
-    ]) + HINT
+    assert "Bill incomplete: embedded code" not in b.output
+    assert sorted(c["name"] for c in b.components) == [
+        "cJSON", "lwIP", "mbedTLS", "paho.mqtt.embedded-c"]
     assert b.exit_code == 0
 
 
@@ -84,14 +83,19 @@ def test_the_submodule_of_paho_mqtt_cpp_beside_components(tmp_path: Path,
 
 
 @pytest.mark.story(470)
-def test_a_vendor_folder_is_named_though_not_searched(tmp_path: Path, bill: Any) -> None:
+def test_a_vendor_folder_is_named_though_searched_for_copies(tmp_path: Path,
+                                                            bill: Any) -> None:
     proj = tmp_path / "fw"
     (proj / "vendor" / "cjson").mkdir(parents=True)
     (proj / "CMakeLists.txt").write_text("project(fw C)\n", encoding="utf-8")
     shutil.copy(FIX / "liteos_lab_f261f6b" / "cJSON" / "cJSON.c", proj / "vendor" / "cjson")
     b = bill(proj)
     assert "plausible" not in b.output
-    assert b.last_line == INCOMPLETE + "vendor vendor/ (not searched)" + HINT
+    assert b.last_line == (INCOMPLETE + "vendor vendor/ (only the known copied libraries "
+                           "are read)" + HINT)
+    # #476: the copy of cJSON.c without its header is in the bill, without version
+    [cjson] = b.components
+    assert cjson["name"] == "cJSON" and "version" not in cjson
 
 
 @pytest.mark.story(470)

@@ -310,6 +310,16 @@ is no longer offered; with `--send` they end with a message.
   `pkg:github/<owner>/<repo>@<ref>`. `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`; an ESP revision (`0.1.0~2`) is
   `0.1.0` with `jochwacht:idf-component-revision` 2,
+- **copied libraries** (#476): cJSON, sqlite (amalgamation), mbedTLS, lwIP,
+  paho.mqtt.c and paho.mqtt.embedded-c copied into the tree (also inside
+  `vendor/`) are components with the version their own files state, and
+  where (`jochwacht:version-source`, e.g. "from header cJSON/cJSON.h:82-84").
+  The list with the version places and the releases whose files state
+  another version is `src/jochwacht_sbom/sbom/data/copied_libraries.yaml`.
+  That version is the file's; the release may differ, and the run says so.
+  A checked-out git submodule of the list without a release tag on its
+  commit takes its version from its files the same way; the commit stays
+  `jochwacht:git-commit`,
 - **Yocto and Buildroot BUILD OUTPUT**: run the tool in your build
   directory — it reads `deploy/images/**/*.manifest` (what is actually
   in your image) resp. `legal-info/manifest.csv`. The recipe source

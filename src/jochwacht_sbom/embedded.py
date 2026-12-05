@@ -1,36 +1,27 @@
-"""Code a project embeds without a package manager, and that this collector
-does not read yet (#470).
+"""Code a project embeds without a package manager (#470), and the copied
+libraries this collector reads (#476).
 
 A git submodule whose pinned commit is unknown (#471 reads the others), a
-west ``import:``, a copied library (sbom/data/
-copied_libraries.yaml) and a ``vendor/`` folder are each named, with kind and
-place, so the bill is never taken as complete while they are missing. The
+west ``import:`` that is not followed (#472 follows the others) and a
+``vendor/`` folder are each named, with kind and place, so the bill is never
+taken as complete while they are missing. A copied library of the list
+(sbom/data/copied_libraries.yaml) is a component with the version its files
+state (sbom/copied.py); ``vendor/`` is searched for those copies only. The
 walk follows the dependency scan: hidden folders and build output are left
-out, ``.jochwachtignore`` is honoured, the same depth. Reading them is the
-work of #471 to #476; this module only finds them.
+out, ``.jochwachtignore`` is honoured, the same depth.
 """
 
 from __future__ import annotations
 
 import configparser
-from functools import lru_cache
 from pathlib import Path
-
-import yaml
+from typing import Any
 
 from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.file_limit import too_large
 
 _LIBRARIES = Path(__file__).parent / "sbom" / "data" / "copied_libraries.yaml"
 
-
-
-@lru_cache(maxsize=1)
-def copied_libraries() -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """(name, detect files) of every library in the list."""
-    doc = yaml.safe_load(_LIBRARIES.read_text(encoding="utf-8")) or {}
-    return tuple((str(lib["name"]), tuple(str(f) for f in lib["detect"]))
-                 for lib in doc.get("libraries", []))
 
 
 def _rel(entry: Path, root: Path) -> str:
@@ -97,6 +88,22 @@ def _vendor_is_read_or_own(vendor: Path, parent: Path) -> bool:
 def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
     """What *path* embeds without a package manager and this collector does
     not read, each as ``<kind> <place> (<what is missing>)``."""
+    return _survey(path, max_depth)[0]
+
+
+def copied_components(path: Path, *, max_depth: int = 5) -> list[Any]:
+    """The copied libraries of the list in *path* as components (#476),
+    with the version their files state."""
+    from jochwacht_sbom.sbom import copied
+
+    root = path.resolve()
+    return [copied.component(folder, root, lib)
+            for folder, lib in _survey(path, max_depth)[1]]
+
+
+def _survey(path: Path, max_depth: int) -> tuple[list[str], list[tuple[Path, Any]]]:
+    """One walk: the notes of what is not read, and the copies found."""
+    from jochwacht_sbom.sbom import copied
     from jochwacht_sbom.sbom.scanner import (
         DEFAULT_EXCLUDE_DIRS,
         _is_ignored,
@@ -106,6 +113,7 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
     patterns = load_ignore_patterns(path)
     top = path.resolve()
     found: list[str] = []
+    copies: list[tuple[Path, Any]] = []
     seen: set[Path] = set()
     #: Submodule paths relative to *path*: a checked-out submodule is named
     #: once, as such, not again as a copy or for what is inside it.
@@ -115,7 +123,7 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
         if item not in found:  # one call in both branches of an if is one fetch
             found.append(item)
 
-    def walk(folder: Path, depth: int) -> None:
+    def walk(folder: Path, depth: int, copies_only: bool = False) -> None:
         try:
             here = folder.resolve()
         except (OSError, RuntimeError):
@@ -124,12 +132,14 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
             return
         seen.add(here)
         if folder != path:
-            for name, detect in copied_libraries():
-                if any(tree.is_file(folder / f) for f in detect):
-                    note(f"copied source {_rel(folder, path)} ({name}, version unknown)")
-                    return  # the library's own folders are the library
+            lib = copied.match(folder)
+            if lib is not None:
+                copies.append((folder.resolve(), lib))   # read since #476
+                return  # the library's own folders are the library
         entries = tree.entries(folder)
         for entry in entries:
+            if copies_only:
+                break
             if entry.name == ".gitmodules" and tree.is_file(entry):
                 known = _pinned_commits(folder, entry)
                 for sub in _submodules(entry):
@@ -144,7 +154,7 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
             name = entry.name
             rel = _rel(entry, path)
             if tree.is_file(entry):
-                if name == "west.yml":
+                if name == "west.yml" and not copies_only:
                     for imported, why in _west_imports(entry, top):
                         note(f"west import {imported} in {rel} (not followed: {why})")
                 continue
@@ -152,15 +162,19 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
                 continue
             if rel in modules:
                 continue
-            if name == "vendor":
+            if name == "vendor" and not copies_only:
                 if not _vendor_is_read_or_own(entry, folder):
-                    note(f"vendor {rel}/ (not searched)")
+                    # #476: searched for the listed copied libraries, its
+                    # build files stay unread
+                    note(f"vendor {rel}/ (only the known copied libraries are read)")
+                    if depth < max_depth and not _is_ignored(rel, name, patterns):
+                        walk(entry, depth + 1, copies_only=True)
                 continue
             if name in DEFAULT_EXCLUDE_DIRS or depth >= max_depth:
                 continue
             if _is_ignored(rel, name, patterns):
                 continue
-            walk(entry, depth + 1)
+            walk(entry, depth + 1, copies_only)
 
     walk(path, 0)
-    return found
+    return found, copies

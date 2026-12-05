@@ -19,6 +19,7 @@ import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -685,10 +686,12 @@ def collect_components(
     # count as build files too — a read west.yml is a build system found,
     # even when no component of it survives the filters.
     manifest_files: list[Path] = []
-    for dep in scan_directory_recursive(
+    from jochwacht_sbom.embedded import copied_components
+
+    for dep in chain(scan_directory_recursive(
         path, max_depth=max_depth, target_envs=target_envs,
         read_files=manifest_files, skip_dirs=br_sources,
-    ):
+    ), copied_components(path, max_depth=max_depth)):   # #476: copied libraries
         # Control-char hygiene FIRST (Befund 15 — a scanner once read colored
         # tool output), so the dedup key and the uploaded payload are clean.
         clean_dependency(dep)
@@ -972,6 +975,11 @@ def collect_components(
     _to_resolve: list[_Dep] = []
     _by_key: dict[tuple[str, str], CheckComponent] = {}
     for comp in real:
+        # #476: a copy in the tree or a submodule is not the library the
+        # machine has installed (a copied sqlite3.c without its header took
+        # the host's 3.45.1)
+        if {"copied-source", "git-submodule-path"} & set(comp.properties or {}):
+            continue
         if comp.ecosystem in ("cmake", "make", "meson", "autotools",
                               "configure", "generic") and not comp.version:
             d = _Dep(name=comp.name, version="", ecosystem=comp.ecosystem)
