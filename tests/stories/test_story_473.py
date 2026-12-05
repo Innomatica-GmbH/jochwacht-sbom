@@ -40,9 +40,14 @@ def test_lvgl_from_the_esp_idf_example(tmp_path: Path, bill: Any) -> None:
 def test_fastled_from_lib_deps(tmp_path: Path, bill: Any) -> None:
     b = _bill(bill, "esp32_fastled_webserver_3013f86", tmp_path)
     assert b.exit_code == 0
-    [fastled] = b.components
+    # #522: the platform it builds on besides (platform = espressif32)
+    assert len(b.components) == 2
+    fastled, platform = (next(c for c in b.components if c["name"] == n)
+                         for n in ("FastLED", "espressif32"))
     assert (fastled["name"], fastled["version"], fastled["purl"]) == \
         ("FastLED", "3.5.0", "pkg:generic/fastled/FastLED@3.5.0")
+    assert (platform["name"], platform["purl"], props(platform)["jochwacht:platform"]) == \
+        ("espressif32", "pkg:generic/platformio/espressif32", "platformio")
 
 
 @pytest.mark.story(473)

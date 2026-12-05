@@ -267,3 +267,32 @@ def test_platformio_components_are_their_purls() -> None:
             Dependency(name="x", version="1", ecosystem="pypi", purl="pkg:pypi/X@1")]
     assert [d.purl for d in merge_same(deps)] == [
         "pkg:github/fork/Lib@1.0", "pkg:generic/owner/Lib@1.0", "pkg:pypi/x@1"]
+
+
+
+def test_platform_and_platform_packages(tmp_path: Path) -> None:
+    # #522
+    ini = _write(tmp_path, "platformio.ini", """
+[base]
+platform = atmelavr@~4.0.1
+[env:a]
+platform =
+  # a comment line
+  https://github.com/o/platform-x/releases/download/1.2-3/platform-x.zip
+platform_packages =
+  platformio/framework-arduinoststm32@https://github.com/stm32duino/Arduino_Core_STM32/archive/2.10.1.zip
+  platformio/toolchain-gccarmnoneeabi@1.120301.0
+  tool-stm32duino
+  ${base.platform_packages}
+""")
+    got = [(d.name, d.version, d.purl, d.scope, d.declared_range, d.properties.get("platform", ""))
+           for d in read_platformio_ini(ini)]
+    assert got == [
+        ("atmelavr", "", "pkg:generic/platformio/atmelavr", "", "~4.0.1", "platformio"),
+        ("platform-x", "1.2-3", "pkg:github/o/platform-x@1.2-3", "", "", "platformio"),
+        ("framework-arduinoststm32", "2.10.1",
+         "pkg:github/stm32duino/Arduino_Core_STM32@2.10.1", "", "", ""),
+        ("toolchain-gccarmnoneeabi", "1.120301.0",
+         "pkg:generic/platformio/toolchain-gccarmnoneeabi@1.120301.0", "excluded", "", ""),
+        ("tool-stm32duino", "", "pkg:generic/platformio/tool-stm32duino", "excluded", "", ""),
+    ]
