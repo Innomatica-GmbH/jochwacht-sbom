@@ -162,6 +162,16 @@ and is no longer read as one. The Go standard library stands as
 `pkg:golang/stdlib@<version>`, with the version of the toolchain or of
 `go.mod`, and where it came from.
 
+**Maven scopes.** A dependency in `pom.xml` with `<scope>test</scope>` is
+excluded ("needed for tests only, not shipped"), `provided` too ("supplied
+by the runtime environment"), `system` as "local jar, not resolved";
+compile and runtime are required, an `import` (a BOM) and every
+`<dependencyManagement>` pin are no dependency. A dependency of a build
+plugin is excluded as a tool to build with. A version `${property}` of the
+same file is resolved; otherwise the dependency stays, its range is the
+placeholder. A dependency at `${project.version}` is a module of the
+project itself.
+
 **vcpkg features.** The dependencies of every feature in `vcpkg.json` are
 in the bill, each with `jochwacht:vcpkg-feature` naming the feature. A
 feature in `default-features` is built: its dependencies are required. A

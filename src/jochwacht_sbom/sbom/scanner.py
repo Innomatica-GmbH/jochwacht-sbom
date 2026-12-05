@@ -1967,12 +1967,56 @@ def _get_pom_own_group_id(root: Element, ns: str) -> str:
     return ""
 
 
+#: Maven scopes whose dependency does not ship with the product (C, 05.12.2026)
+_MAVEN_NOT_SHIPPED = {
+    "test": "pom.xml scope test: needed for tests only, not shipped",
+    "provided": "pom.xml scope provided: supplied by the runtime environment, not shipped",
+    "system": "pom.xml scope system: local jar, not resolved",
+}
+
+
+#: How a pom names the version of a module of the same build.
+_OWN_VERSION_REFS = frozenset({"${project.version}", "${version}", "${pom.version}"})
+
+
+def _pom_text(el: Element | None) -> str:
+    return el.text.strip() if el is not None and el.text else ""
+
+
+_BUILD_ROOT_FILES = ("pom.xml", "settings.gradle", "settings.gradle.kts")
+
+
+def _single_module(folder: Path) -> bool:
+    """Whether the pom.xml in *folder* is a build of one module: no pom.xml
+    or Gradle settings above it, no pom.xml below it (#505). Such a build
+    has no own modules a dependency of its own group could be: commons-lang
+    tests with commons-text, same group, another project."""
+    if any((folder.parent / f).is_file() for f in _BUILD_ROOT_FILES):
+        return False
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")
+                       and d not in ("node_modules", "target")]
+        if Path(dirpath) != folder and "pom.xml" in filenames:
+            return False
+    return not any((folder / f).is_file() for f in _BUILD_ROOT_FILES[1:])
+
+
 def scan_pom_xml(path: Path) -> list[Dependency]:
     """Parse a Maven pom.xml file for <dependency> elements.
 
+    The ``<scope>`` decides (C, 05.12.2026): test, provided and system
+    ship nothing (excluded, with the scope as the reason), compile and
+    runtime are required; import (a BOM) is no dependency. A version
+    ``${property}`` is resolved from the properties of the same file; if
+    it stays open, the dependency still counts, its range is the
+    placeholder (commons-lang's seven test dependencies were 4 required,
+    3 optional through the pipeline, which reads no scope).
+
     Skips:
-    - Dependencies with unresolved ``${...}`` property placeholders in
-      groupId, artifactId, or version.
+    - ``${...}`` in groupId or artifactId, and every
+      ``<dependencyManagement>`` entry (a pin, not a use).
+
+    A dependency of a build plugin is a tool to build with: excluded.
     - Self-references: dependencies whose groupId matches the project's
       own groupId (internal submodule references).
     """
@@ -1988,35 +2032,63 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     ns = _MAVEN_NS if root.tag.startswith("{") else ""
 
     own_group_id = _get_pom_own_group_id(root, ns)
+    single = _single_module(path.parent)
+    own_version = _pom_text(root.find(f"{ns}version"))
+    props_el = root.find(f"{ns}properties")
+    props = {el.tag.replace(ns, ""): _pom_text(el)
+             for el in (list(props_el) if props_el is not None else [])}
+    if _pom_text(root.find(f"{ns}version")):
+        props["project.version"] = _pom_text(root.find(f"{ns}version"))
+    managed = {id(d) for m in root.iter(f"{ns}dependencyManagement")
+               for d in m.iter(f"{ns}dependency")}
+    for_plugins = {id(d) for pl in root.iter(f"{ns}plugin")
+                   for d in pl.iter(f"{ns}dependency")}
+
+    def resolve(text: str) -> str:
+        return re.sub(r"\$\{([^}]+)\}", lambda m: props.get(m[1], m[0]), text)
 
     for dep_elem in root.iter(f"{ns}dependency"):
-        group_el = dep_elem.find(f"{ns}groupId")
-        artifact_el = dep_elem.find(f"{ns}artifactId")
-        version_el = dep_elem.find(f"{ns}version")
-
-        group_id = group_el.text if group_el is not None and group_el.text else ""
-        artifact_id = artifact_el.text if artifact_el is not None and artifact_el.text else ""
-        version = version_el.text if version_el is not None and version_el.text else ""
+        group_id = _pom_text(dep_elem.find(f"{ns}groupId"))
+        artifact_id = _pom_text(dep_elem.find(f"{ns}artifactId"))
+        raw = _pom_text(dep_elem.find(f"{ns}version"))
+        version = resolve(raw)
+        scope = _pom_text(dep_elem.find(f"{ns}scope")).lower()
 
         if not group_id or not artifact_id:
             continue
-        # Skip unresolved Maven property references (${...})
-        if "${" in group_id or "${" in artifact_id or "${" in version:
+        if "${" in group_id or "${" in artifact_id or scope == "import":
             continue
-        # Skip self-references (project's own submodules)
-        if own_group_id and group_id == own_group_id:
+        open_version = "${" in version
+        if id(dep_elem) in managed:
+            continue
+        # Skip self-references (project's own submodules): released with
+        # the project's own version, or the same group in a build of several
+        # modules. A build of one module has no others (#505: commons-lang
+        # tests with commons-text 1.15.0, same group, another project).
+        if raw in _OWN_VERSION_REFS:
+            continue           # released with this project: one of its modules
+        if own_group_id and group_id == own_group_id and (
+                not single or (own_version and raw == own_version)):
             continue
 
         name = f"{group_id}/{artifact_id}"
+        dep = Dependency(
+            name=name,
+            version="" if open_version else version,
+            ecosystem="maven",
+            purl=(_make_purl("maven", name, version) if version and not open_version
+                  else f"pkg:maven/{name}"),
+            declared_range=version if open_version else "",
+        )
         if not version:
             tree.note_version_managed(name)
-        deps.append(Dependency(
-            name=name,
-            version=version if version else "",
-            ecosystem="maven",
-            purl=(_make_purl("maven", name, version) if version
-                  else f"pkg:maven/{name}"),
-        ))
+        if id(dep_elem) in for_plugins:
+            dep.scope = "excluded"
+            dep.scope_reason = "pom.xml plugin dependency: a tool to build with, not shipped"
+        elif scope in _MAVEN_NOT_SHIPPED:
+            dep.scope = "excluded"
+            dep.scope_reason = _MAVEN_NOT_SHIPPED[scope]
+        deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
