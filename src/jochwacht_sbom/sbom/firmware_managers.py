@@ -1,0 +1,329 @@
+"""ESP-IDF component manager, PlatformIO and Arduino library files (#473).
+
+- ``idf_component.yml``: ``dependencies`` — registry components
+  (``namespace/name``, a name alone is ``espressif/<name>``), git sources, and
+  ``idf`` itself, the framework the firmware is built on (component
+  ``esp-idf``, property ``platform``). A local ``path`` is the project's own
+  code and no component.
+- ``dependencies.lock``: what the component manager resolved for the whole
+  project. Where it exists, it wins over every ``idf_component.yml`` in its
+  folder and below.
+- ``platformio.ini``: ``lib_deps`` of every section (``owner/Name @ spec``,
+  ``Name``, a git or archive URL, ``name=URL``); ``${...}`` references and
+  local packages (``symlink://``, ``file://``) are left out.
+- ``library.json`` (PlatformIO library): ``dependencies``, as a mapping or a
+  list.
+- ``library.properties`` (Arduino library): ``depends=``, ``Name`` or
+  ``Name (>=1.2)``.
+
+``name`` and ``version`` at the top of these files describe the project or
+library itself, never a component of it.
+
+A version without an operator is exact (ESP: "the clause 1.2.3 is
+equivalent to ==1.2.3"; PlatformIO: "1.2.3 - an exact version number"; an
+Arduino ``(=1.2.3)``): it is the version. Anything else (``^0.4.91``,
+``>=5.0``, ``*``) is a declared range: the version stays unresolved. An ESP
+revision (``0.1.0~2``: two downstream-only revisions of upstream 0.1.0) is
+not part of the version; it travels as ``idf-component-revision``.
+
+Purl: ``pkg:generic/<namespace>/<name>@<version>`` for the ESP registry and
+the PlatformIO registry (neither has a purl type), ``pkg:generic/<name>``
+for an Arduino library, ``pkg:github/<owner>/<repo>@<ref>`` for a GitHub
+source. Offline only.
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+import yaml
+
+from jochwacht_sbom.core.log import get_logger
+from jochwacht_sbom.core.revisions import is_pinned_revision
+from jochwacht_sbom.sbom.scanner import Dependency, _not_understood, is_version_range
+
+logger = get_logger(__name__)
+
+__all__ = [
+    "read_idf_lock",
+    "read_idf_manifest",
+    "read_library_json",
+    "read_library_properties",
+    "read_platformio_ini",
+]
+
+_EXACT_PREFIX = re.compile(r"^==?\s*")
+_IDF_PLATFORM = {"platform": "esp-idf"}
+
+
+def _exact(spec: str) -> str:
+    """The version an exact specification names, else ""."""
+    spec = spec.strip()
+    bare = _EXACT_PREFIX.sub("", spec)
+    if not bare or bare == "*" or is_version_range(bare) or bare.startswith("!"):
+        return ""
+    return bare
+
+
+def _purl(namespace: str, name: str, version: str) -> str:
+    path = "/".join(quote(p, safe="") for p in (namespace, name) if p)
+    return f"pkg:generic/{path}" + (f"@{quote(version, safe='.+-_~')}" if version else "")
+
+
+def _registry(ecosystem: str, full: str, spec: str, *,
+              default_namespace: str = "") -> Dependency:
+    """A registry component ``namespace/name`` with its specification."""
+    namespace, _, name = full.strip().rpartition("/")
+    namespace = namespace or default_namespace
+    version = _exact(spec)
+    declared = "" if version or not spec.strip() else spec.strip()
+    return Dependency(
+        name=name, version=version, ecosystem=ecosystem,
+        purl=_purl(namespace, name, version),
+        declared_range=declared,
+        source_kind="manifest" if declared else "",
+    )
+
+
+def _git(ecosystem: str, url: str, ref: str, name: str = "") -> Dependency:
+    """A component fetched from git: a tag or commit is its version, a
+    branch is named ``branch:<name>``, no ref says nothing."""
+    parts = urlsplit(url)
+    repo = parts.path.rstrip("/").removesuffix(".git")
+    name = name or repo.rsplit("/", 1)[-1]
+    pinned = bool(ref) and is_pinned_revision(ref)
+    version = ref.removeprefix("v") if pinned and re.match(r"v\d", ref) else (ref if pinned else "")
+    if parts.netloc.lower() == "github.com" and repo.count("/") == 2:
+        owner, project = repo.strip("/").split("/")
+        purl = f"pkg:github/{quote(owner, safe='')}/{quote(project, safe='')}" \
+            + (f"@{quote(ref, safe='.+-_~')}" if pinned else "")
+    else:
+        purl = _purl("", name, version)
+    return Dependency(name=name, version=version, ecosystem=ecosystem, purl=purl,
+                      declared_range=f"branch:{ref}" if ref and not pinned else "")
+
+
+def _esp_idf(spec: str, version: str = "") -> Dependency:
+    declared = "" if version else spec.strip()
+    if not version:
+        version = _exact(spec)
+        declared = "" if version else declared
+    return Dependency(
+        name="esp-idf", version=version, ecosystem="esp-idf",
+        purl="pkg:github/espressif/esp-idf" + (f"@v{version}" if version else ""),
+        declared_range=declared, source_kind="manifest" if declared else "",
+        properties=dict(_IDF_PLATFORM),
+    )
+
+
+# -- ESP-IDF -----------------------------------------------------------------
+
+def _yaml(path: Path) -> Any:
+    # BaseLoader: every scalar stays the text that was written ("9.10" is
+    # no float 9.1)
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)  # noqa: S506
+
+
+def _locked_above(path: Path, root: Path | None) -> bool:
+    """Whether a component-manager lock covers *path*: a dependencies.lock
+    in its folder or one above, inside the scanned folder."""
+    folder = path.resolve().parent
+    stop = root.resolve() if root is not None else folder
+    for candidate in (folder, *folder.parents):
+        if (candidate / "dependencies.lock").is_file():
+            return True
+        if candidate == stop:
+            break
+    return False
+
+
+def read_idf_manifest(path: Path, root: Path | None = None) -> list[Dependency]:
+    """The dependencies of an ``idf_component.yml``; none where a
+    ``dependencies.lock`` covers it (the lock is read instead)."""
+    if _locked_above(path, root):
+        logger.info("%s: the dependencies.lock above it is read", path)
+        return []
+    try:
+        data = _yaml(path)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
+        _not_understood(path, exc)
+        return []
+    deps_map = data.get("dependencies") if isinstance(data, dict) else None
+    if deps_map is None:
+        return []
+    if not isinstance(deps_map, dict):
+        _not_understood(path, "dependencies is no mapping")
+        return []
+    out: list[Dependency] = []
+    for raw_name, spec in deps_map.items():
+        name = str(raw_name).strip()
+        entry = spec if isinstance(spec, dict) else {"version": spec}
+        version_spec = entry.get("version")
+        version_spec = version_spec if isinstance(version_spec, str) else ""
+        if name == "idf":
+            out.append(_esp_idf(version_spec))
+        elif entry.get("path") or entry.get("override_path"):
+            continue                    # the project's own code
+        elif isinstance(entry.get("git"), str):
+            out.append(_git("esp-idf", entry["git"], version_spec,
+                            name=name.rpartition("/")[2]))
+        else:
+            out.append(_registry("esp-idf", name, version_spec, default_namespace="espressif"))
+    logger.info("Found %d components in %s", len(out), path)
+    return out
+
+
+def read_idf_lock(path: Path) -> list[Dependency]:
+    """What the ESP-IDF component manager resolved (``dependencies.lock``).
+    A file of that name with another form is no component-manager lock and
+    is left alone."""
+    try:
+        data = _yaml(path)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError) as exc:
+        _not_understood(path, exc)
+        return []
+    if not isinstance(data, dict) or not ({"manifest_hash", "direct_dependencies"} & set(data)):
+        return []
+    deps_map = data.get("dependencies") or {}
+    if not isinstance(deps_map, dict):
+        _not_understood(path, "dependencies is no mapping")
+        return []
+    out: list[Dependency] = []
+    for raw_name, entry in deps_map.items():
+        if not isinstance(entry, dict):
+            continue
+        name = str(raw_name).strip()
+        version = entry.get("version") if isinstance(entry.get("version"), str) else ""
+        source = entry.get("source") if isinstance(entry.get("source"), dict) else {}
+        kind = source.get("type", "")
+        if kind == "idf" or name == "idf":
+            out.append(_esp_idf("", version))
+        elif kind == "local":
+            continue                    # the project's own code
+        elif kind == "git" and isinstance(source.get("git"), str):
+            out.append(_git("esp-idf", source["git"], version, name=name.rpartition("/")[2]))
+        else:
+            # "0.1.0~2": upstream 0.1.0, downstream revision 2 (the "~"
+            # would read as a range)
+            upstream, _, revision = version.partition("~")
+            dep = _registry("esp-idf", name, upstream, default_namespace="espressif")
+            if dep.version and revision and revision != "0":
+                dep.properties["idf-component-revision"] = revision
+            out.append(dep)
+    logger.info("Found %d components in %s", len(out), path)
+    return out
+
+
+# -- PlatformIO and Arduino ---------------------------------------------------
+
+def _pio_entry(entry: str) -> Dependency | None:
+    """One ``lib_deps`` entry or one ``library.json`` dependency."""
+    entry = entry.strip()
+    if not entry or "${" in entry or entry.startswith(("symlink://", "file://")):
+        return None
+    named, sep, url = entry.partition("=")
+    if sep and "://" in url and "://" not in named:
+        name, entry = named.strip(), url.strip()
+    else:
+        name = ""
+    if "://" in entry or entry.startswith("git@"):
+        url, _, ref = entry.partition("#")
+        if url.endswith(".git") or "github.com" in url or url.startswith("git@") or ref:
+            if url.startswith("git@"):
+                url = "https://" + url[4:].replace(":", "/", 1)
+            return _git("platformio", url, ref.strip(), name=name)
+        archive = urlsplit(url).path.rsplit("/", 1)[-1]
+        return Dependency(name=name or archive, version="", ecosystem="platformio",
+                          purl=_purl("", name or archive, ""))
+    full, _, spec = entry.partition("@")
+    if not full.strip():
+        return None
+    return _registry("platformio", full, spec)
+
+
+def read_platformio_ini(path: Path) -> list[Dependency]:
+    """``lib_deps`` of every section of a ``platformio.ini``."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False,
+                                       inline_comment_prefixes=(";",))
+    try:
+        parser.read_string(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, configparser.Error) as exc:
+        _not_understood(path, exc)
+        return []
+    out: list[Dependency] = []
+    seen: set[str] = set()
+    for section in parser.sections():
+        value = parser.get(section, "lib_deps", fallback="")
+        for line in value.replace(",", "\n").splitlines():
+            dep = _pio_entry(line)
+            if dep is not None and (dep.purl or dep.name) not in seen:
+                seen.add(dep.purl or dep.name)
+                out.append(dep)
+    logger.info("Found %d libraries in %s", len(out), path)
+    return out
+
+
+def read_library_json(path: Path) -> list[Dependency]:
+    """``dependencies`` of a PlatformIO ``library.json``."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        _not_understood(path, exc)
+        return []
+    deps = data.get("dependencies") if isinstance(data, dict) else None
+    entries: list[str] = []
+    if isinstance(deps, dict):
+        for name, spec in deps.items():
+            spec = spec if isinstance(spec, str) else ""
+            entries.append(f"{name}={spec}" if "://" in spec else f"{name} @ {spec}"
+                           if spec else str(name))
+    elif isinstance(deps, list):
+        for item in deps:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                continue
+            owner = item.get("owner") if isinstance(item.get("owner"), str) else ""
+            spec = item.get("version") if isinstance(item.get("version"), str) else ""
+            full = f"{owner}/{item['name']}" if owner else item["name"]
+            entries.append(f"{item['name']}={spec}" if "://" in spec
+                           else f"{full} @ {spec}" if spec else full)
+    elif deps is not None:
+        _not_understood(path, "dependencies is neither a mapping nor a list")
+    out = [d for d in (_pio_entry(e) for e in entries) if d is not None]
+    logger.info("Found %d libraries in %s", len(out), path)
+    return out
+
+
+_DEPENDS = re.compile(r"^\s*(?P<name>[^(]+?)\s*(?:\((?P<spec>[^)]*)\))?\s*$")
+
+
+def read_library_properties(path: Path) -> list[Dependency]:
+    """``depends=`` of an Arduino ``library.properties``."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        _not_understood(path, exc)
+        return []
+    value = next((line.split("=", 1)[1] for line in lines
+                  if line.split("=", 1)[0].strip() == "depends" and "=" in line), "")
+    out: list[Dependency] = []
+    for item in value.split(","):
+        match = _DEPENDS.match(item)
+        if not match or not match.group("name").strip():
+            continue
+        name = match.group("name").strip()
+        spec = (match.group("spec") or "").strip()
+        version = spec[1:].strip() if spec.startswith("=") and not spec.startswith("==") \
+            else _exact(spec) if spec.startswith("==") else ""
+        out.append(Dependency(
+            name=name, version=version, ecosystem="arduino",
+            purl=_purl("", name, version),
+            declared_range="" if version or not spec else spec,
+            source_kind="manifest" if spec and not version else "",
+        ))
+    logger.info("Found %d libraries in %s", len(out), path)
+    return out

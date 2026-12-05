@@ -2842,6 +2842,11 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "west.yml": ("west_manifest", None),
     # git submodules with their pinned commit (#471)
     ".gitmodules": ("gitmodules", None),
+    "idf_component.yml": ("idf_manifest", None),
+    "dependencies.lock": ("idf_lock", None),
+    "platformio.ini": ("platformio_ini", None),
+    "library.json": ("library_json", None),
+    "library.properties": ("library_properties", None),
     "Cargo.lock": ("cargo_lock", None),
     "package-lock.json": ("package_lock_json", None),
     "yarn.lock": ("yarn_lock", None),
@@ -2862,7 +2867,23 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "Directory.Build.props": ("msbuild_project", None),
 }
 
+def _firmware(reader: str) -> Callable[..., list[Dependency]]:
+    """A reader of :mod:`jochwacht_sbom.sbom.firmware_managers` (#473),
+    imported on first use: that module imports this one."""
+    def call(path: Path, **kwargs: object) -> list[Dependency]:
+        from jochwacht_sbom.sbom import firmware_managers
+
+        func: Callable[..., list[Dependency]] = getattr(firmware_managers, reader)
+        return func(path, **kwargs)
+    return call
+
+
 _SCANNER_FUNCS = {
+    "idf_manifest": _firmware("read_idf_manifest"),
+    "idf_lock": _firmware("read_idf_lock"),
+    "platformio_ini": _firmware("read_platformio_ini"),
+    "library_json": _firmware("read_library_json"),
+    "library_properties": _firmware("read_library_properties"),
     "conan_lock": scan_conan_lock,
     "conanfile_txt": scan_conanfile_txt,
     "requirements_txt": scan_requirements_txt,
@@ -3008,6 +3029,12 @@ def scan_directory(
             if scanner_key == "cmake":
                 all_deps.extend(_read_with(
                     "cmake", filename, scan_cmake, filepath, cmake_ctx=cmake_ctx,
+                ))
+            elif scanner_key == "idf_manifest":
+                # a dependencies.lock above it wins (#473)
+                all_deps.extend(_read_with(
+                    scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
+                    root=tree_root,
                 ))
             elif scanner_key == "requirements_txt":
                 # -r stays inside the scanned folder (#300, #327)

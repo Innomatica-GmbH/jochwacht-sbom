@@ -298,6 +298,18 @@ is no longer offered; with `--send` they end with a message.
   `packages.config`) and more,
 - **Zephyr workspaces**: the `west.yml` module manifest — every module
   with its pinned revision,
+- **ESP-IDF, PlatformIO and Arduino** (#473): `idf_component.yml` and the
+  component manager's `dependencies.lock` (where it exists, it wins over the
+  manifests in its folder and below), `lib_deps` in `platformio.ini`,
+  `dependencies` in `library.json`, `depends=` in `library.properties`. A
+  version without an operator (`lvgl/lvgl: "9.2.2"`, `fastled/FastLED @
+  3.5.0`) is the version; a range (`^0.4.91`) stays a declared range, the
+  version unresolved. Neither registry has a purl type:
+  `pkg:generic/<namespace>/<name>@<version>` (`pkg:generic/lvgl/lvgl@9.2.2`),
+  an Arduino library `pkg:generic/<name>`, a GitHub source
+  `pkg:github/<owner>/<repo>@<ref>`. `idf` itself is the component `esp-idf`
+  with the property `jochwacht:platform`; an ESP revision (`0.1.0~2`) is
+  `0.1.0` with `jochwacht:idf-component-revision` 2,
 - **Yocto and Buildroot BUILD OUTPUT**: run the tool in your build
   directory — it reads `deploy/images/**/*.manifest` (what is actually
   in your image) resp. `legal-info/manifest.csv`. The recipe source
