@@ -1,0 +1,133 @@
+"""#473: the forms of idf_component.yml, dependencies.lock, platformio.ini,
+library.json and library.properties beyond the real fixtures (stories 473)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from jochwacht_sbom.sbom.firmware_managers import (
+    read_idf_lock,
+    read_idf_manifest,
+    read_library_json,
+    read_library_properties,
+    read_platformio_ini,
+)
+
+
+def _write(tmp_path: Path, name: str, text: str) -> Path:
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _rows(deps: list) -> list[tuple[str, str, str | None, str]]:
+    return [(d.name, d.version, d.purl, d.declared_range) for d in deps]
+
+
+def test_lib_deps_in_every_form(tmp_path: Path) -> None:
+    ini = _write(tmp_path, "platformio.ini", """
+[common]
+lib_deps = bblanchon/ArduinoJson @ ^6.21.3 ; a comment
+[env:a]
+lib_deps =
+    ${common.lib_deps}
+    fastled/FastLED@==3.5.0
+    https://github.com/me-no-dev/ESPAsyncWebServer.git#v1.2.4
+    https://github.com/someone/lib.git#main
+    Wire
+    mylib=https://example.org/mylib-1.0.zip
+    symlink://../local
+    bblanchon/ArduinoJson @ ^6.21.3, adafruit/Adafruit GFX Library @ 1.11.9
+""")
+    assert _rows(read_platformio_ini(ini)) == [
+        ("ArduinoJson", "", "pkg:generic/bblanchon/ArduinoJson", "^6.21.3"),
+        ("FastLED", "3.5.0", "pkg:generic/fastled/FastLED@3.5.0", ""),
+        ("ESPAsyncWebServer", "1.2.4",
+         "pkg:github/me-no-dev/ESPAsyncWebServer@v1.2.4", ""),
+        ("lib", "", "pkg:github/someone/lib", "branch:main"),
+        ("Wire", "", "pkg:generic/Wire", ""),
+        ("mylib", "", "pkg:generic/mylib", ""),
+        ("Adafruit GFX Library", "1.11.9",
+         "pkg:generic/adafruit/Adafruit%20GFX%20Library@1.11.9", ""),
+    ]
+
+
+def test_library_json_as_a_list(tmp_path: Path) -> None:
+    path = _write(tmp_path, "library.json", """{"name": "Me", "version": "1.0.0",
+      "dependencies": [{"owner": "bblanchon", "name": "ArduinoJson", "version": "6.21.3"},
+                       {"name": "Other", "version": "https://github.com/o/Other.git#v2.0.0"},
+                       {"name": "Loose"}]}""")
+    assert _rows(read_library_json(path)) == [
+        ("ArduinoJson", "6.21.3", "pkg:generic/bblanchon/ArduinoJson@6.21.3", ""),
+        ("Other", "2.0.0", "pkg:github/o/Other@v2.0.0", ""),
+        ("Loose", "", "pkg:generic/Loose", ""),
+    ]
+
+
+def test_depends_with_versions(tmp_path: Path) -> None:
+    path = _write(tmp_path, "library.properties",
+                  "name=Me\nversion=1.0.0\n"
+                  "depends=Adafruit Unified Sensor (=1.1.14), ArduinoJson (>=6.0.0), WiFi\n")
+    assert _rows(read_library_properties(path)) == [
+        ("Adafruit Unified Sensor", "1.1.14",
+         "pkg:generic/Adafruit%20Unified%20Sensor@1.1.14", ""),
+        ("ArduinoJson", "", "pkg:generic/ArduinoJson", ">=6.0.0"),
+        ("WiFi", "", "pkg:generic/WiFi", ""),
+    ]
+
+
+def test_idf_manifest_git_path_and_default_namespace(tmp_path: Path) -> None:
+    path = _write(tmp_path, "main/idf_component.yml", """
+dependencies:
+  mdns: "1.2.3"
+  espressif/led_strip:
+    version: "^2.5"
+  own:
+    path: ../components/own
+  remote:
+    git: https://github.com/o/remote.git
+    version: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+""")
+    assert _rows(read_idf_manifest(path, tmp_path)) == [
+        ("mdns", "1.2.3", "pkg:generic/espressif/mdns@1.2.3", ""),
+        ("led_strip", "", "pkg:generic/espressif/led_strip", "^2.5"),
+        ("remote", "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+         "pkg:github/o/remote@0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", ""),
+    ]
+
+
+def test_a_lock_above_the_manifest_is_read_instead(tmp_path: Path) -> None:
+    path = _write(tmp_path, "components/a/idf_component.yml",
+                  "dependencies:\n  lvgl/lvgl: '^9.2.2'\n")
+    _write(tmp_path, "dependencies.lock", "dependencies: {}\nmanifest_hash: x\n")
+    assert read_idf_manifest(path, tmp_path) == []
+    # a lock outside the scanned folder does not count
+    assert [d.name for d in read_idf_manifest(path, tmp_path / "components")] == ["lvgl"]
+
+
+def test_lock_git_and_local_sources(tmp_path: Path) -> None:
+    path = _write(tmp_path, "dependencies.lock", """
+dependencies:
+  remote:
+    source:
+      git: https://github.com/o/remote.git
+      type: git
+    version: 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567
+  own:
+    source:
+      path: /x/components/own
+      type: local
+    version: '*'
+direct_dependencies: [remote, own]
+manifest_hash: abc
+""")
+    assert _rows(read_idf_lock(path)) == [
+        ("remote", "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+         "pkg:github/o/remote@0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", ""),
+    ]
+
+
+def test_another_dependencies_lock_is_left_alone(tmp_path: Path) -> None:
+    path = _write(tmp_path, "dependencies.lock", "dependencies:\n  foo: 1.0\n")
+    assert read_idf_lock(path) == []
