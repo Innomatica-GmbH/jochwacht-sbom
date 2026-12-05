@@ -187,10 +187,12 @@ placeholder. A dependency at `${project.version}` is a module of the
 project itself.
 
 **Gradle lockfiles.** A coordinate of a `gradle.lockfile` ships when a
-compile or runtime classpath that is not one of the tests holds it
-(`compileClasspath`, `runtimeClasspath`, `releaseRuntimeClasspath`).
-One only in test classpaths, annotation processors or build tools is
-excluded, the configurations named in the reason.
+runtime classpath that is not one of the tests holds it
+(`runtimeClasspath`, `releaseRuntimeClasspath`; not `testRuntimeClasspath`).
+One on a compile classpath only (`compileOnly`, as Maven's `provided`) is
+excluded as "gradle compileOnly: on the compile classpath only, not
+shipped". One only in test classpaths, annotation processors or build
+tools is excluded, the configurations named in the reason.
 Without a lockfile the entries of a Gradle version catalog
 (`libs.versions.toml`) are optional with `jochwacht:not-resolved-reason`
 "Gradle version catalog: declared, its use in the build scripts not read":

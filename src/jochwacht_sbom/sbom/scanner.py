@@ -1977,11 +1977,22 @@ def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
 
 def _gradle_ships(configuration: str) -> bool:
     """Whether a Gradle configuration goes into the product (#508): a
-    compile or runtime classpath (also of a variant, releaseRuntimeClasspath)
-    that is not one of the tests (testRuntimeClasspath,
-    androidTestCompileClasspath, testFixturesRuntimeClasspath)."""
-    return (re.search(r"(^c|C)ompileClasspath$|(^r|R)untimeClasspath$", configuration)
-            is not None and "test" not in configuration.lower())
+    runtime classpath (also of a variant, releaseRuntimeClasspath) that is
+    not one of the tests (testRuntimeClasspath, androidTestRuntimeClasspath,
+    testFixturesRuntimeClasspath)."""
+    return (re.search(r"(^r|R)untimeClasspath$", configuration) is not None
+            and "test" not in configuration.lower())
+
+
+def _gradle_compile_only(configuration: str) -> bool:
+    """A compile classpath that is not one of the tests (#508): what stands
+    there and on no runtime classpath is compileOnly, Maven's provided."""
+    return (re.search(r"(^c|C)ompileClasspath$", configuration) is not None
+            and "test" not in configuration.lower())
+
+
+#: #508 (coordination 05.12.2026): compileOnly as Maven's provided
+GRADLE_COMPILE_ONLY = "gradle compileOnly: on the compile classpath only, not shipped"
 
 
 def scan_gradle_lockfile(path: Path) -> list[Dependency]:
@@ -2010,7 +2021,11 @@ def scan_gradle_lockfile(path: Path) -> list[Dependency]:
                 purl=_make_purl("maven", name, version),
             )
             configurations = sorted(c.strip() for c in confs.split(",") if c.strip())
-            if configurations and not any(map(_gradle_ships, configurations)):
+            if configurations and not any(map(_gradle_ships, configurations)) \
+                    and any(map(_gradle_compile_only, configurations)):
+                # solr: nine annotations (bnd, osgi, spotbugs) compileOnly
+                dep.scope, dep.scope_reason = "excluded", GRADLE_COMPILE_ONLY
+            elif configurations and not any(map(_gradle_ships, configurations)):
                 # #508: only in test classpaths, annotation processors or
                 # build tools (solr: 106 of 450, ratDeps, swaggerBuild …)
                 dep.scope = "excluded"

@@ -48,7 +48,7 @@ def test_the_lockfile_decides_where_there_is_one(tmp_path: Path, bill: Any) -> N
     shutil.copytree(FIX / "solr_catalog_5ee9d86" / "gradle", root / "gradle")
     comps = _maven(bill(root).components)
     locked = [c for c in comps if c["scope"] in ("required", "excluded")]
-    assert Counter(c["scope"] for c in locked) == Counter({"required": 344, "excluded": 106})
+    assert Counter(c["scope"] for c in locked) == Counter({"required": 335, "excluded": 115})
     assert not [c for c in locked if "jochwacht:not-resolved-reason" in props(c)]
     declared = [c for c in comps if c["scope"] == "optional"]
     assert declared and all(props(c)["jochwacht:not-resolved-reason"] == REASON
