@@ -349,6 +349,43 @@ def _extra_configs(path: Path, parser: configparser.ConfigParser) -> list[Path]:
     return out
 
 
+#: #522: what the bill says of a PlatformIO platform
+PLATFORM_REASON = ("PlatformIO platform: the framework it brings (its platform.json) "
+                   "is not read")
+#: #522: a platform package that builds, not ships (toolchain-gccarmnoneeabi)
+_PIO_TOOL = re.compile(r"(?:^|/)(?:toolchain|tool)-")
+PLATFORM_TOOL_REASON = "PlatformIO platform package: a tool to build with, not shipped"
+
+
+def _pio_platform(value: str, *, package: bool) -> Dependency | None:
+    """One ``platform`` value or one ``platform_packages`` entry (#522):
+    ``platformio/nordicnrf52@11.1.0``, ``atmelavr`` (the registry's
+    platformio/atmelavr), a git or archive URL,
+    ``framework-arduinopico @ https://…`` (a package from a URL)."""
+    value = value.strip()
+    if not value or "${" in value or value.startswith(("#", "symlink://", "file://")):
+        return None
+    if "://" in value or value.startswith("git@"):
+        named, sep, url = value.partition("@")
+        if sep and "://" in url and "://" not in named and not named.startswith("git"):
+            # the package's name without its owner (platformio/framework-…)
+            dep = _pio_entry(f"{named.strip().rpartition('/')[2]}={url.strip()}")
+        else:
+            dep = _pio_entry(value)
+    else:
+        full, _, spec = value.partition("@")
+        dep = _registry("platformio", full, spec, default_namespace="platformio")
+    if dep is None:
+        return None
+    if package:
+        if _PIO_TOOL.search(value.partition("@")[0].strip()):
+            dep.scope, dep.scope_reason = "excluded", PLATFORM_TOOL_REASON
+    else:
+        dep.properties["platform"] = "platformio"
+        dep.properties["not-resolved-reason"] = PLATFORM_REASON
+    return dep
+
+
 #: a library in a value of Marlin's [features] or custom_marlin.* (#518)
 _FEATURE_LIBRARY = re.compile(r"@|=\s*https?://")
 
@@ -372,6 +409,14 @@ def read_platformio_ini(path: Path) -> list[Dependency]:
                 if dep is not None and (dep.purl or dep.name) not in seen:
                     seen.add(dep.purl or dep.name)
                     out.append(dep)
+            # #522: the platform and its packages (frameworks, toolchains)
+            for key, package in (("platform", False), ("platform_packages", True)):
+                value = config.get(section, key, fallback="")
+                for line in value.replace(",", "\n").splitlines():
+                    dep = _pio_platform(line.split(" #")[0], package=package)
+                    if dep is not None and (dep.purl or dep.name) not in seen:
+                        seen.add(dep.purl or dep.name)
+                        out.append(dep)
         # Marlin: [features] and custom_marlin.<OPTION> map an option of the
         # firmware's configuration to libraries; a pre: script picks them
         picked = sum(1 for section in config.sections()

@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from storykit import FIX
+from storykit import FIX, props
 
 
 @pytest.mark.story(518)
@@ -27,7 +27,9 @@ def test_marlin_lib_deps_in_its_extra_configs(bill: Any) -> None:
     assert "pkg:generic/USBComposite%20for%20STM32F1@1.0.9" in purls      # stm32f1-maple
     # 13 lines, 13 components (#519: Servo and arduino-libraries/Servo,
     # SoftwareSerialM and pkElectronics' fork are two each)
-    assert len(b.components) == 13
+    libs = [c for c in b.components if "jochwacht:platform" not in props(c)
+            and not c["name"].startswith(("framework-", "toolchain-", "tool-"))]
+    assert len(libs) == 13          # #522: the platforms and their packages besides
     out = " ".join(b.output.split())
     assert "no third-party packages are declared" not in out
     assert ("ini/features.ini (15 entries ([features], custom_*) name libraries a build "
