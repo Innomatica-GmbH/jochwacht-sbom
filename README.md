@@ -347,7 +347,9 @@ is no longer offered; with `--send` they end with a message.
   with its pinned revision,
 - **ESP-IDF, PlatformIO and Arduino** (#473): `idf_component.yml` and the
   component manager's `dependencies.lock` (where it exists, it wins over the
-  manifests in its folder and below), `lib_deps` in `platformio.ini`,
+  manifests in its folder and below), `lib_deps` in `platformio.ini` and in the files its
+  `extra_configs` adds (inside its folder; Marlin's `[features]` and
+  `custom_marlin.*`, which a build script picks from, are named, not read),
   `dependencies` in `library.json`, `depends=` in `library.properties`. A
   version without an operator (`lvgl/lvgl: "9.2.2"`, `fastled/FastLED @
   3.5.0`) is the version; a range (`^0.4.91`) stays a declared range, the

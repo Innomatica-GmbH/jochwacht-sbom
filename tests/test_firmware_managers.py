@@ -164,3 +164,27 @@ manifest_hash: abc
 def test_another_dependencies_lock_is_left_alone(tmp_path: Path) -> None:
     path = _write(tmp_path, "dependencies.lock", "dependencies:\n  foo: 1.0\n")
     assert read_idf_lock(path) == []
+
+
+def test_extra_configs_are_read_inside_their_folder(tmp_path: Path) -> None:
+    # #518: globs, the same INI format; nothing above the folder
+    from jochwacht_sbom.core import tree
+
+    tree.reset_unreadable()
+    _write(tmp_path, "ini/a.ini", "[env:a]\nlib_deps = owner/A@1.0\n")
+    _write(tmp_path, "ini/b.ini", "[env:b]\nlib_deps = owner/B@2.0\ncustom_x.OPT = owner/C@3\n")
+    _write(tmp_path.parent, "outside.ini", "[env:o]\nlib_deps = owner/O@1\n")
+    ini = _write(tmp_path, "platformio.ini", f"""
+[platformio]
+extra_configs =
+    ini/*.ini
+    ../outside.ini
+    {tmp_path.parent / "outside.ini"}
+[env]
+lib_deps = owner/Main@0.1
+""")
+    assert [d.name for d in read_platformio_ini(ini)] == ["Main", "A", "B"]
+    why = {p.name: w for p, w in tree.not_understood()}
+    assert why["platformio.ini"] == "extra_configs ../outside.ini: outside its folder, not read"
+    assert why["b.ini"].startswith("1 entry ([features], custom_*) name libraries")
+    tree.reset_unreadable()

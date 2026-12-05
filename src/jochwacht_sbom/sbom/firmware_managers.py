@@ -290,24 +290,72 @@ def _pio_entry(entry: str) -> Dependency | None:
     return _registry("platformio", full, spec)
 
 
-def read_platformio_ini(path: Path) -> list[Dependency]:
-    """``lib_deps`` of every section of a ``platformio.ini``."""
+def _pio_parser(path: Path) -> configparser.ConfigParser | None:
     parser = configparser.ConfigParser(interpolation=None, strict=False,
                                        inline_comment_prefixes=(";",))
     try:
         parser.read_string(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, configparser.Error) as exc:
         _not_understood(path, exc)
+        return None
+    return parser
+
+
+def _extra_configs(path: Path, parser: configparser.ConfigParser) -> list[Path]:
+    """The files ``[platformio] extra_configs`` adds to *path* (#518), globs
+    expanded, in their folder and below only. Marlin keeps every
+    ``lib_deps`` there (ini/*.ini); unread, the run said no third-party
+    package was declared."""
+    folder = path.parent.resolve()
+    out: list[Path] = []
+    for pattern in parser.get("platformio", "extra_configs", fallback="").replace(
+            ",", "\n").splitlines():
+        pattern = pattern.strip()
+        if not pattern or pattern.startswith(("#", ";")):
+            continue
+        if Path(pattern).is_absolute() or ".." in Path(pattern).parts or "${" in pattern:
+            _not_understood(path, f"extra_configs {pattern}: outside its folder, not read")
+            continue
+        for found in sorted(path.parent.glob(pattern)):
+            if found.is_file() and found.resolve().is_relative_to(folder) \
+                    and found.resolve() != path.resolve():
+                out.append(found)
+    return out
+
+
+#: a library in a value of Marlin's [features] or custom_marlin.* (#518)
+_FEATURE_LIBRARY = re.compile(r"@|=\s*https?://")
+
+
+def read_platformio_ini(path: Path) -> list[Dependency]:
+    """``lib_deps`` of every section of a ``platformio.ini`` and of the files
+    its ``extra_configs`` add (#518)."""
+    parser = _pio_parser(path)
+    if parser is None:
         return []
     out: list[Dependency] = []
     seen: set[str] = set()
-    for section in parser.sections():
-        value = parser.get(section, "lib_deps", fallback="")
-        for line in value.replace(",", "\n").splitlines():
-            dep = _pio_entry(line)
-            if dep is not None and (dep.purl or dep.name) not in seen:
-                seen.add(dep.purl or dep.name)
-                out.append(dep)
+    for source, config in [(path, parser), *(
+            (f, _pio_parser(f)) for f in _extra_configs(path, parser))]:
+        if config is None:
+            continue
+        for section in config.sections():
+            value = config.get(section, "lib_deps", fallback="")
+            for line in value.replace(",", "\n").splitlines():
+                dep = _pio_entry(line)
+                if dep is not None and (dep.purl or dep.name) not in seen:
+                    seen.add(dep.purl or dep.name)
+                    out.append(dep)
+        # Marlin: [features] and custom_marlin.<OPTION> map an option of the
+        # firmware's configuration to libraries; a pre: script picks them
+        picked = sum(1 for section in config.sections()
+                     for key, v in config.items(section)
+                     if (section == "features" or key.startswith("custom_"))
+                     and _FEATURE_LIBRARY.search(v))
+        if picked:
+            _not_understood(source, f"{picked} {'entry' if picked == 1 else 'entries'} "
+                                    "([features], custom_*) name libraries a build script "
+                                    "picks per configuration, not read")
     logger.info("Found %d libraries in %s", len(out), path)
     return out
 
