@@ -31,10 +31,11 @@ def test_meshtastic_platforms_and_packages(bill: Any) -> None:
     assert len(platforms) == 7
     nrf = platforms["pkg:generic/platformio/nordicnrf52@11.1.0"]
     assert props(nrf)["jochwacht:not-resolved-reason"] == REASON
-    assert nrf["scope"] == "required"
+    assert nrf["scope"] in ("required", "optional")      # #523: per board
     assert "pkg:github/pioarduino/platform-espressif32@55.03.312-1" in platforms
     packages = [c for c in comps if c["name"].startswith(("framework-", "toolchain-", "tool-"))]
-    assert Counter(c["scope"] for c in packages) == Counter({"required": 5, "excluded": 3})
+    # five frameworks ship (#523: two of them for some boards only, optional)
+    assert Counter(c["scope"] == "excluded" for c in packages) == Counter({False: 5, True: 3})
     by = {c["purl"]: c for c in packages}
     assert by["pkg:github/earlephilhower/arduino-pico@6.1.0"]["name"] == "framework-arduinopico"
     gcc = by["pkg:generic/platformio/toolchain-gccarmnoneeabi@1.120301.0"]
