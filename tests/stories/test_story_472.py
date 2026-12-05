@@ -34,6 +34,8 @@ def test_the_chosen_modules_follow_zephyr_main(tmp_path: Path, bill: Any) -> Non
         assert props(comps[name])["jochwacht:declared-range"] == "branch:main"
     assert comps["cmsis_6"]["purl"] == "pkg:github/zephyrproject-rtos/CMSIS_6"
     assert "west import" not in b.output
+    assert ("Without a version: 4 of 4 component(s); 4 follow a branch (zephyr branch:main): "
+            "no fixed version, what is built changes with the branch.") in b.output
 
 
 @pytest.mark.story(472)

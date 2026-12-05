@@ -1014,7 +1014,14 @@ def _say_without_version(real: list[CheckComponent], incomplete: list[str],
     ranges = [c for c in without if is_version_range(c.declared_range)
               and not is_placeholder(c.declared_range)]
     props = [c for c in without if is_placeholder(c.declared_range)]
+    # #472: a west module, a fetch or a git source that follows a branch
+    branches = [c for c in without if c.declared_range.startswith("branch:")]
     why: list[str] = []
+    if branches:
+        first = branches[0]
+        why.append(f"{len(branches)} follow a branch ({fg(first.name)} "
+                   f"{fg(first.declared_range)}): no fixed version, what is built "
+                   f"changes with the branch")
     if ranges:
         npm = [c for c in ranges if c.ecosystem == "npm"]
         first = (npm or ranges)[0]
