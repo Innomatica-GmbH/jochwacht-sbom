@@ -361,6 +361,11 @@ is no longer offered; with `--send` they end with a message.
   that ref, never the file name; another host's archive keeps its URL as
   `download_url`. A PlatformIO component is its purl: a fork, an archive
   and the registry package of one name and version are two components.
+  The PlatformIO `platform` (#522) is a component with
+  `jochwacht:platform` "platformio"; the framework it brings stands in its
+  `platform.json`, which is not read (`jochwacht:not-resolved-reason`).
+  `platform_packages`: a `framework-*` ships, a `toolchain-*` or `tool-*`
+  is excluded (a tool to build with).
   `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
