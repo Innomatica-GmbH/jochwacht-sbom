@@ -173,8 +173,11 @@ excluded ("needed for tests only, not shipped"), `provided` too ("supplied
 by the runtime environment"), `system` as "local jar, not resolved";
 compile and runtime are required, an `import` (a BOM) and every
 `<dependencyManagement>` pin are no dependency. A dependency of a build
-plugin is excluded as a tool to build with. A version `${property}` of the
-same file is resolved; otherwise the dependency stays, its range is the
+plugin is excluded as a tool to build with. A version `${property}` and a
+version left to `<dependencyManagement>` come from the pom and from its
+parents in the project (`<relativePath>`, `../pom.xml` by default, when
+that file is the parent the pom names); a parent from a repository is not
+fetched. An open version keeps the dependency, its range is the
 placeholder. A dependency at `${project.version}` is a module of the
 project itself.
 

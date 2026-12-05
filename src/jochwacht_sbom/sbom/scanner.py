@@ -2044,6 +2044,39 @@ def _single_module(folder: Path) -> bool:
     return not any((folder / f).is_file() for f in _BUILD_ROOT_FILES[1:])
 
 
+def _pom_parents(path: Path, root: Element, ns: str,
+                 limit: int = 10) -> list[Element]:
+    """The parent poms of *root* that lie in the project (#509): followed by
+    ``<relativePath>`` (``../pom.xml`` by default) while the file found is
+    the parent the pom names (same groupId and artifactId). A parent from a
+    repository (commons-parent) is not fetched: it stays open."""
+    out: list[Element] = []
+    here, el, n = path, root, ns
+    for _ in range(limit):
+        parent = el.find(f"{n}parent")
+        if parent is None:
+            break
+        rel = _pom_text(parent.find(f"{n}relativePath")) or "../pom.xml"
+        candidate = (here.parent / rel)
+        if candidate.is_dir():
+            candidate = candidate / "pom.xml"
+        try:
+            candidate = candidate.resolve()
+            doc = xmlsafe.parse(candidate) if candidate.is_file() else None
+        except (ParseError, OSError):
+            doc = None
+        if doc is None:
+            break
+        found = doc.getroot()
+        fn = _MAVEN_NS if found.tag.startswith("{") else ""
+        if (_pom_text(found.find(f"{fn}artifactId")) != _pom_text(parent.find(f"{n}artifactId"))
+                or _get_pom_own_group_id(found, fn) != _pom_text(parent.find(f"{n}groupId"))):
+            break
+        out.append(found)
+        here, el, n = candidate, found, fn
+    return out
+
+
 def scan_pom_xml(path: Path) -> list[Dependency]:
     """Parse a Maven pom.xml file for <dependency> elements.
 
@@ -2077,11 +2110,24 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     own_group_id = _get_pom_own_group_id(root, ns)
     single = _single_module(path.parent)
     own_version = _pom_text(root.find(f"{ns}version"))
-    props_el = root.find(f"{ns}properties")
-    props = {el.tag.replace(ns, ""): _pom_text(el)
-             for el in (list(props_el) if props_el is not None else [])}
-    if _pom_text(root.find(f"{ns}version")):
-        props["project.version"] = _pom_text(root.find(f"{ns}version"))
+    # #509: the local parent chain (relativePath) gives properties and
+    # managed versions, the child's own win
+    chain = [root, *_pom_parents(path, root, ns)]
+    props: dict[str, str] = {}
+    pinned: dict[str, str] = {}
+    for el in reversed(chain):
+        n = _MAVEN_NS if el.tag.startswith("{") else ""
+        props_el = el.find(f"{n}properties")
+        for prop in (list(props_el) if props_el is not None else []):
+            props[prop.tag.replace(n, "")] = _pom_text(prop)
+        version_text = _pom_text(el.find(f"{n}version")) or _pom_text(
+            el.find(f"{n}parent/{n}version"))
+        if version_text:
+            props["project.version"] = version_text
+        for m in el.findall(f"{n}dependencyManagement/{n}dependencies/{n}dependency"):
+            key = f"{_pom_text(m.find(f'{n}groupId'))}/{_pom_text(m.find(f'{n}artifactId'))}"
+            if _pom_text(m.find(f"{n}version")) and _pom_text(m.find(f"{n}scope")) != "import":
+                pinned[key] = _pom_text(m.find(f"{n}version"))
     managed = {id(d) for m in root.iter(f"{ns}dependencyManagement")
                for d in m.iter(f"{ns}dependency")}
     for_plugins = {id(d) for pl in root.iter(f"{ns}plugin")
@@ -2094,6 +2140,8 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
         group_id = _pom_text(dep_elem.find(f"{ns}groupId"))
         artifact_id = _pom_text(dep_elem.find(f"{ns}artifactId"))
         raw = _pom_text(dep_elem.find(f"{ns}version"))
+        if not raw and id(dep_elem) not in managed:
+            raw = pinned.get(f"{group_id}/{artifact_id}", "")   # #509
         version = resolve(raw)
         scope = _pom_text(dep_elem.find(f"{ns}scope")).lower()
 
