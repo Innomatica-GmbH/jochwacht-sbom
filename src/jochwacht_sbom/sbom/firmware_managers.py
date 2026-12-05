@@ -43,6 +43,7 @@ from urllib.parse import quote, urlsplit
 
 import yaml
 
+from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.log import get_logger
 from jochwacht_sbom.core.revisions import is_pinned_revision
 from jochwacht_sbom.sbom.scanner import Dependency, _not_understood, is_version_range
@@ -368,10 +369,29 @@ def _extra_configs(path: Path, parser: configparser.ConfigParser, *,
             if not quiet:
                 _not_understood(path, f"extra_configs {pattern}: outside its folder, not read")
             continue
-        for found in sorted(path.parent.glob(pattern)):
-            if found.is_file() and found.resolve().is_relative_to(folder) \
-                    and found.resolve() != path.resolve():
-                out.append(found)
+        matched = [found for found in sorted(path.parent.glob(pattern))
+                   if found.is_file() and found.resolve().is_relative_to(folder)
+                   and found.resolve() != path.resolve()]
+        if not matched and not quiet:
+            # #542: named; PlatformIO reads nothing either, so the boards
+            # resolve as it resolves them
+            tree.note_pio_extra_missing(path, pattern)
+        out.extend(matched)
+    return out
+
+
+def _extra_configs_missing(path: Path, parser: configparser.ConfigParser) -> list[str]:
+    """#542: the extra_configs patterns inside the folder that match no file."""
+    out: list[str] = []
+    for pattern in parser.get("platformio", "extra_configs", fallback="").replace(
+            ",", "\n").splitlines():
+        pattern = pattern.strip()
+        if not pattern or pattern.startswith(("#", ";")) or Path(pattern).is_absolute() \
+                or ".." in Path(pattern).parts or "${" in pattern:
+            continue
+        if not any(f.is_file() and f.resolve() != path.resolve()
+                   for f in path.parent.glob(pattern)):
+            out.append(pattern)
     return out
 
 
@@ -660,6 +680,35 @@ def _resolve_boards(path: Path, configs: list[configparser.ConfigParser],
         dep.scope, dep.condition = "optional", ", ".join(dep.conditions)
 
 
+def _no_board(path: Path, configs: list[configparser.ConfigParser], *, complete: bool,
+              seen: dict[str, Dependency], take: Any, option_of: dict[str, str],
+              bare: set[str]) -> None:
+    """#542: without a board, the entries of each section with ${…} expanded
+    in that section (OpenMQTTGateway's root file alone: ${libraries.*});
+    what stays unresolved is named."""
+    pio = _PioConfig(configs, complete=complete)
+    unresolved: list[str] = []
+    for section, options in pio.raw.items():
+        for option in _PIO_PER_BOARD:
+            value = options.get(option, "")
+            if "${" not in value:
+                continue                     # taken as it stands already
+            try:
+                value = pio.expand(value, section)
+            except _UnresolvedError as exc:
+                unresolved.append(str(exc))
+                continue
+            for dep in _pio_option(option, value, bare):
+                key = dep.purl or dep.name
+                if key not in seen:
+                    take(dep, section)
+                    option_of.setdefault(key, option)
+    if unresolved:
+        _not_understood(path, f"{len(unresolved)} option(s) not resolved ({unresolved[0]}"
+                              f"{' …' if len(unresolved) > 1 else ''}), their entries are "
+                              f"not in the bill")
+
+
 def _extra_configs_all_inside(parser: configparser.ConfigParser) -> bool:
     """Whether no extra_configs pattern was left out as outside (#518)."""
     for pattern in parser.get("platformio", "extra_configs", fallback="").replace(
@@ -768,7 +817,19 @@ def read_platformio_ini(path: Path, root: Path | None = None) -> list[Dependency
         _resolve_boards(path, configs, boards, seen, sections_of, take, option_of,
                         complete=complete, out=out, bare=bare)
     else:
+        _no_board(path, configs, complete=complete, seen=seen, take=take,
+                  option_of=option_of, bare=bare)
+        for pattern in _extra_configs_missing(path, parser):
+            # #542: no build environment, because what would hold it is not
+            # there (a root platformio.ini alone): the bill is incomplete
+            _not_understood(path, f"extra_configs {pattern}: no file found, not read; "
+                                  f"no build environment")
         _bare_names(path.parent, out, seen, bare, None)      # #527 (c)
+        for dep in seen.values():
+            # #542: no [env:…], no build: everything declared is excluded
+            # with #532's reason, never "a self-contained library"
+            if dep.scope != "excluded":
+                dep.scope, dep.scope_reason = "excluded", PIO_NO_BOARD_REASON
     logger.info("Found %d libraries in %s", len(out), path)
     return out
 

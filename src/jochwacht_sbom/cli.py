@@ -588,6 +588,12 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[dim]pip requirements files read ({len(stats.requirements_read)}): "
             + ", ".join(fg(n) for n in stats.requirements_read)
             + ". Leave one out with a line in .jochwachtignore.[/dim]", soft_wrap=True)
+    if stats.pio_extra_missing:
+        # #542: named, never "incomplete": PlatformIO reads none either
+        console.print(
+            f"[dim]PlatformIO extra_configs without a file, PlatformIO reads none "
+            f"either ({len(stats.pio_extra_missing)}): "
+            + ", ".join(fg(n) for n in stats.pio_extra_missing) + "[/dim]", soft_wrap=True)
     if stats.not_understood_files:
         # #300: the last line of the run, so it is not lost in the middle
         # ("Failed to parse …" stood between other lines, then "Wrote …").
