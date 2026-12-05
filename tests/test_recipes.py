@@ -67,3 +67,17 @@ def test_openwrt_package_literals(tmp_path: Path) -> None:
     assert recipes.read_openwrt_package(c, tmp_path) == []
     assert recipes.read_openwrt_package(d, tmp_path) == []
     assert recipes.is_openwrt_package_file(a) and not recipes.is_openwrt_package_file(d)
+
+
+def test_openwrt_git_commit(tmp_path: Path) -> None:
+    pkg = "include $(INCLUDE_DIR)/package.mk\n$(eval $(call BuildPackage,x))\n"
+    a = _w(tmp_path / "a" / "Makefile", "PKG_NAME:=a\nPKG_SOURCE_PROTO:=git\n"
+           "PKG_SOURCE_VERSION:=ABCDEF0123\n" + pkg)
+    b = _w(tmp_path / "b" / "Makefile", "PKG_NAME:=b\nPKG_SOURCE_PROTO:=git\n"
+           "PKG_SOURCE_VERSION:=v1.2\n" + pkg)
+    c = _w(tmp_path / "c" / "Makefile", "PKG_NAME:=c\nPKG_SOURCE_VERSION:=abcdef0\n" + pkg)
+    [da] = recipes.read_openwrt_package(a, tmp_path)
+    assert da.properties["git-commit"] == "abcdef0123"
+    for f in (b, c):        # a tag is no commit; no git source, no commit
+        [d] = recipes.read_openwrt_package(f, tmp_path)
+        assert "git-commit" not in d.properties

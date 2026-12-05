@@ -199,5 +199,16 @@ def read_openwrt_package(path: Path, root: Path | None = None) -> list[Dependenc
     if not name:
         _not_understood(path, "PKG_NAME is no literal, not read")
         return []
-    return [_dep("openwrt", name, _literal(versions[-1]) if versions else "",
-                 OPENWRT_REASON, path=path, root=root)]
+    dep = _dep("openwrt", name, _literal(versions[-1]) if versions else "",
+               OPENWRT_REASON, path=path, root=root)
+    # coordination 05.12.2026: a git source's PKG_SOURCE_VERSION is its
+    # commit, the same jochwacht:git-commit as of other git sources
+    proto = re.findall(r"^PKG_SOURCE_PROTO[ \t]*[:?]?=[ \t]*([^\n]*)$", text, re.M)
+    commit = re.findall(r"^PKG_SOURCE_VERSION[ \t]*[:?]?=[ \t]*([^\n]*)$", text, re.M)
+    commit_value = _literal(commit[-1]) if commit else ""
+    if proto and _literal(proto[-1]) == "git" and _COMMIT.fullmatch(commit_value):
+        dep.properties["git-commit"] = commit_value.lower()
+    return [dep]
+
+
+_COMMIT = re.compile(r"[0-9a-fA-F]{7,40}")

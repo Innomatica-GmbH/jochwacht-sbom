@@ -68,8 +68,10 @@ def test_buildroot_external_packages_are_declared(bill: Any) -> None:
     assert tempio["version"] == "2026.07.0" and not _conditions(tempio)
     assert [c.get("version") for c in rec["lxd-guest-agent"]] == [None]
     assert "utils/generate-cyclonedx" in props(agent)["jochwacht:not-resolved-reason"]
-    assert "19 buildroot recipe(s)/package(s) declared, not resolved" in \
-        " ".join(run.output.split())
+    out = " ".join(run.output.split())
+    assert "19 buildroot recipe(s)/package(s) declared, not resolved" in out
+    # coordination 05.12.2026: the count line names the conditional ones too
+    assert "Found 4 components +15 conditional (buildroot)" in out
 
 
 @pytest.mark.story(525)
@@ -82,3 +84,10 @@ def test_openwrt_packages_are_declared(bill: Any) -> None:
     assert props(ahcpd)["jochwacht:recipe-file"] == "ahcpd/Makefile"
     assert "CONFIG_JSON_CYCLONEDX_SBOM" in props(ahcpd)["jochwacht:not-resolved-reason"]
     assert sum(1 for cs in rec.values() if "version" not in cs[0]) == 3
+    # coordination 05.12.2026: a git source's PKG_SOURCE_VERSION is its commit
+    commits = {n: props(cs[0]).get("jochwacht:git-commit") for n, cs in rec.items()
+               if "version" not in cs[0]}
+    assert commits == {"batmand": "2f62b17d4132f82c4716b672101eb7faa916192a",
+                       "vis": "7710cce42e8d63ea114056a4a140835d4a452933",
+                       "ohybridproxy": "0dfef1eb5f067250a5f24a899536879ea4fdc4c5"}
+    assert "jochwacht:git-commit" not in props(ahcpd)

@@ -738,6 +738,9 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
 
     console.print(
         f"Found [bold]{len(real)}[/bold] components "
+        # #525 (coordination 05.12.2026): the count names the conditional
+        # ones too, nothing of the bill is missing from it
+        f"{f'+{len(conditional)} conditional ' if conditional else ''}"
         f"({', '.join(stats.ecosystems) or 'no ecosystem info'}) "
         f"in {stats.build_files_scanned} build files."
     )
