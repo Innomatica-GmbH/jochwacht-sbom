@@ -3,8 +3,10 @@
 Measured 05.12.2026 (ecosystem series 2): the reader took every package of
 poetry.lock as shipped. poetry 3cc663a (lock of Poetry 2.5.1): 24 of its 77
 packages stand only in the groups test, typing, dev or github-actions,
-all were required. Real case: poetry's pyproject.toml and poetry.lock as a
-fixture.
+all were required. A package of an extra (optional = true) is installed
+only with the extra: optional, with the extra as the condition. Real
+cases: poetry's pyproject.toml and poetry.lock, and textual's (the extra
+"syntax") as fixtures.
 """
 
 from __future__ import annotations
@@ -27,3 +29,14 @@ def test_poetry_ships_its_main_group(bill: Any) -> None:
         "poetry.lock group typing: development only, not shipped"
     assert props(c[("pytest", "9.2.0")])["jochwacht:not-shipped-reason"] == \
         "poetry.lock group github-actions, test: development only, not shipped"
+
+
+@pytest.mark.story(506)
+def test_textual_extra_syntax_is_optional(bill: Any) -> None:
+    # textual cd7d2dc: the extra "syntax" (tree-sitter …), optional = true
+    c = {x["name"]: x for x in bill(FIX / "textual_cd7d2dc").components
+         if x.get("purl", "").startswith("pkg:pypi/")}
+    assert Counter(x["scope"] for x in c.values()) == Counter(
+        {"excluded": 86, "optional": 16, "required": 9})
+    assert props(c["tree-sitter"])["jochwacht:condition"] == "poetry.lock: extra syntax"
+    assert c["rich"]["scope"] == "required"

@@ -46,3 +46,26 @@ version = "1"
 category = "dev"
 """) == {"a": ("", ""),
          "b": ("excluded", "poetry.lock group dev: development only, not shipped")}
+
+
+def test_an_extra_is_optional(tmp_path: Path) -> None:
+    f = tmp_path / "poetry.lock"
+    f.write_text("""
+[[package]]
+name = "Tree_Sitter"
+version = "1"
+groups = ["main"]
+optional = true
+
+[[package]]
+name = "lone"
+version = "1"
+groups = ["main"]
+optional = true
+
+[extras]
+syntax = ["tree-sitter (>=0.23)"]
+""", encoding="utf-8")
+    d = {x.name: (x.scope, x.condition) for x in scan_poetry_lock(f)}
+    assert d == {"Tree_Sitter": ("optional", "poetry.lock: extra syntax"),
+                 "lone": ("optional", "poetry.lock: optional = true (an extra)")}
