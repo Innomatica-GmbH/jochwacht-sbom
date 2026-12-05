@@ -188,6 +188,10 @@ compile or runtime classpath that is not one of the tests holds it
 (`compileClasspath`, `runtimeClasspath`, `releaseRuntimeClasspath`).
 One only in test classpaths, annotation processors or build tools is
 excluded, the configurations named in the reason.
+Without a lockfile the entries of a Gradle version catalog
+(`libs.versions.toml`) are optional with `jochwacht:not-resolved-reason`
+"Gradle version catalog: declared, its use in the build scripts not read":
+build scripts are not read.
 
 **vcpkg features.** The dependencies of every feature in `vcpkg.json` are
 in the bill, each with `jochwacht:vcpkg-feature` naming the feature. A
