@@ -597,6 +597,18 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[yellow]{len(stats.unreadable_files)} file(s) or folder(s) not read, no "
             f"permission:[/yellow] " + ", ".join(fg(n) for n in stats.unreadable_files),
             soft_wrap=True)
+    if unread and (real or stats.build_files_scanned):
+        # Read build systems next to unread ones (CMake beside Bazel): what
+        # they declare is not in the bill. #300 (kunde5, composer before
+        # #372): a closing line like a file not understood, never a dim note
+        # in the middle. #469: registered before the empty-bill path, which
+        # ends the run early; with no build file read at all that path names
+        # the markers itself. No file — the run itself is fine.
+        no_reader = diagnosis.format_markers(unread)
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
+            f"what they declare is not in the bill: {fg(no_reader)} — tell "
+            f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
     for warning in stats.build_warnings:
         # What a build directory could not prove is said, never only logged
         # (SY1), also when nothing else was found: a Yocto build behind a
@@ -659,6 +671,15 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 f"Read {stats.build_files_scanned} build file(s); "
                 f"{len(stats.not_understood_files)} of them could not be understood "
                 "(named at the end)."
+            )
+        elif unread:
+            # #469: build files were read, but others have no reader (an
+            # ESP-IDF idf_component.yml naming lvgl): "nothing declared" and
+            # "plausible" would describe a project the tool did not read.
+            console.print(
+                "[yellow]No components found in what could be read.[/yellow]\n"
+                f"Read {stats.build_files_scanned} build file(s); build files this "
+                "collector has no reader for are named at the end."
             )
         else:
             # Build files read, genuinely nothing — self-contained.
@@ -736,16 +757,6 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         console.print(
             f"[yellow]{len(stats.oversized_files)} file(s) not read, over 64 MiB:[/yellow] "
             + ", ".join(fg(n) for n in stats.oversized_files), soft_wrap=True)
-    if unread:
-        # Read build systems next to unread ones (CMake beside Bazel): what
-        # they declare is not in the bill. #300 (kunde5, composer before
-        # #372): a closing line like a file not understood, never a dim note
-        # in the middle. No file — the run itself is fine.
-        no_reader = diagnosis.format_markers(unread)
-        click.get_current_context().call_on_close(lambda: console.print(
-            f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
-            f"what they declare is not in the bill: {fg(no_reader)} — tell "
-            f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
     mehrfach = len(real) - len({c.name.lower() for c in real})
     if mehrfach:
         console.print(
