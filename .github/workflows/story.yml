@@ -1,0 +1,42 @@
+name: story
+# The small run of the coordination's tickets for this tool: the story tests
+# (marker story(<nr>), tests/stories/) on the real cases the tickets name.
+# By hand with a ticket number (the STORY=<nr> of the suite's small run), or
+# all of them on every push to main.
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+    inputs:
+      story:
+        description: "ticket number of the story, or all"
+        required: true
+        default: all
+jobs:
+  story:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    env:
+      STORY: ${{ github.event.inputs.story || 'all' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[dev]"
+      # story(368/369): coredns v1.11.3 with its modules in the Go module
+      # cache, as a customer's build host has them; the collector never lets
+      # go download.
+      - name: coredns for the Go stories
+        if: env.STORY == 'all' || env.STORY == '368' || env.STORY == '369'
+        shell: bash
+        run: |
+          go version
+          git clone --quiet --depth 1 --branch v1.11.3 https://github.com/coredns/coredns.git "$RUNNER_TEMP/coredns"
+          ( cd "$RUNNER_TEMP/coredns" && go mod download )
+          echo "JW_STORY_COREDNS=$RUNNER_TEMP/coredns" >> "$GITHUB_ENV"
+      - name: "story ${{ env.STORY }}"
+        shell: bash
+        run: |
+          set -o pipefail
+          pytest -q -p no:cacheprovider --story "$STORY" -rs 2>&1 | tee story-out.txt
+          # a story that is skipped proves nothing
+          if grep -qE "^SKIPPED" story-out.txt; then echo "::error::a story test was skipped"; exit 1; fi

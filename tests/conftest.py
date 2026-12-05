@@ -3,10 +3,38 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pytest
 
 from jochwacht_sbom import diagnosis
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--story", default="",
+        help="run only the story tests of this ticket number, or 'all' "
+             "(the small run of the coordination's tickets, STORY=<nr>)")
+
+
+def pytest_collection_modifyitems(config: pytest.Config,
+                                  items: Sequence[pytest.Item]) -> None:
+    """A story test (marker ``story(n)``) runs only with ``--story n`` or
+    ``--story all``; with ``--story`` set, nothing else runs. Story tests
+    use real projects and may need the story workflow's preparation."""
+    wanted = str(config.getoption("--story")).strip()
+    keep: list[pytest.Item] = []
+    drop: list[pytest.Item] = []
+    for item in items:
+        marks = [str(a) for m in item.iter_markers("story") for a in m.args]
+        hit = (bool(marks) and wanted in ("all", *marks)) if wanted else not marks
+        (keep if hit else drop).append(item)
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        items[:] = keep  # type: ignore[index]
 
 
 @pytest.fixture(autouse=True)

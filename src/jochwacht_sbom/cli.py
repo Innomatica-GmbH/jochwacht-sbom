@@ -737,14 +737,15 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"[yellow]{len(stats.oversized_files)} file(s) not read, over 64 MiB:[/yellow] "
             + ", ".join(fg(n) for n in stats.oversized_files), soft_wrap=True)
     if unread:
-        # Read build systems next to unread ones (CMake beside Bazel): say
-        # what was not read, so an incomplete bill is never mistaken for a
-        # complete one. No file — the run itself is fine.
-        console.print(
-            f"[dim]Not read (no reader yet): {fg(diagnosis.format_markers(unread))} "
-            f"— tell {diagnosis.SUPPORT_ADDRESS} if you need it.[/dim]",
-            soft_wrap=True,
-        )
+        # Read build systems next to unread ones (CMake beside Bazel): what
+        # they declare is not in the bill. #300 (kunde5, composer before
+        # #372): a closing line like a file not understood, never a dim note
+        # in the middle. No file — the run itself is fine.
+        no_reader = diagnosis.format_markers(unread)
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] build files this collector has no reader for, "
+            f"what they declare is not in the bill: {fg(no_reader)} — tell "
+            f"{diagnosis.SUPPORT_ADDRESS} if you need it.", soft_wrap=True))
     mehrfach = len(real) - len({c.name.lower() for c in real})
     if mehrfach:
         console.print(

@@ -73,3 +73,6 @@ ignore = ["TC003"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "story(n): the story test of ticket n; runs only with --story n (or --story all)",
+]
