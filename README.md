@@ -176,6 +176,12 @@ same file is resolved; otherwise the dependency stays, its range is the
 placeholder. A dependency at `${project.version}` is a module of the
 project itself.
 
+**Gradle lockfiles.** A coordinate of a `gradle.lockfile` ships when a
+compile or runtime classpath that is not one of the tests holds it
+(`compileClasspath`, `runtimeClasspath`, `releaseRuntimeClasspath`).
+One only in test classpaths, annotation processors or build tools is
+excluded, the configurations named in the reason.
+
 **vcpkg features.** The dependencies of every feature in `vcpkg.json` are
 in the bill, each with `jochwacht:vcpkg-feature` naming the feature. A
 feature in `default-features` is built: its dependencies are required. A
