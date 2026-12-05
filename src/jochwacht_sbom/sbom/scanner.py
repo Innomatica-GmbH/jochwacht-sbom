@@ -758,6 +758,18 @@ def scan_poetry_lock(
                 purl=_make_purl("pypi", name, version),
                 description=pkg.get("description"),
             )
+            # #506: Poetry 2 names the groups of a package, Poetry < 1.5 its
+            # category; without the group "main" it is for development
+            # (poetry: 24 of 77 only in typing, test, dev …)
+            groups = pkg.get("groups")
+            if not isinstance(groups, list):
+                category = pkg.get("category")
+                groups = [category] if isinstance(category, str) else []
+            groups = [g for g in groups if isinstance(g, str)]
+            if groups and "main" not in groups:
+                dep.scope = "excluded"
+                dep.scope_reason = (f"poetry.lock group {', '.join(groups)}: "
+                                    "development only, not shipped")
             # Poetry writes ONE marker string per package ("markers = …").
             _apply_markers(dep, [str(pkg.get("markers") or "")], target_envs, path)
             files = pkg.get("files")

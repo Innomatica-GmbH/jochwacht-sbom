@@ -164,7 +164,9 @@ and is no longer read as one. The Go standard library stands as
 
 **Python development sections.** A package that stands only in the
 `develop` section of `Pipfile.lock` is excluded ("development only, not
-shipped"); one in `default` is required.
+shipped"); one in `default` is required. A package of `poetry.lock`
+without the group `main` (Poetry 2: `groups`; before 1.5: `category`) is
+excluded the same way, its groups named in the reason.
 
 **Maven scopes.** A dependency in `pom.xml` with `<scope>test</scope>` is
 excluded ("needed for tests only, not shipped"), `provided` too ("supplied
