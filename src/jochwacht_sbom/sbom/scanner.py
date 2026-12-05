@@ -570,6 +570,36 @@ def requirement_entry_files(folder: Path) -> list[Path]:
     return out
 
 
+_REQ_CONSTRAINT = re.compile(r"^(?:-c|--constraint)(?:\s*=\s*|\s+)(\S+)$")
+
+
+def _constraints_files(folder: Path, entries: list[Path]) -> set[Path]:
+    """The requirements files of *folder* that are constraints files (#511):
+    named so (``requirements-constraints.txt``, ``constraints-3.11.txt``),
+    or named by a ``-c`` of a requirements file here and by no ``-r``.
+    superset's plugin-chart-country-map/scripts/requirements-constraints.txt
+    (a notebook's pins) put 8 packages into the bill."""
+    named = {e for e in entries if re.search(r"(^|[-_.])constraints?($|[-_.])",
+                                             e.name.rsplit(".", 1)[0].lower())}
+    pinned: set[Path] = set()
+    included: set[Path] = set()
+    for f in [*entries, folder / "requirements.txt"]:
+        if not tree.is_file(f):
+            continue
+        try:
+            lines = requirement_lines(f.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+        for line in lines:
+            stripped = line.strip()
+            for rx, into in ((_REQ_CONSTRAINT, pinned), (_REQ_INCLUDE, included)):
+                m = rx.match(stripped)
+                if m:
+                    into.add((f.parent / m.group(1)).resolve())
+    by_link = {e for e in entries if e.resolve() in pinned and e.resolve() not in included}
+    return named | by_link
+
+
 def is_dev_requirements_file(file_name: str) -> bool:
     """Whether a requirements file's name says development material:
     ``dev.txt``, ``requirements-test.txt``, ``requirements_docs.txt`` yes;
@@ -3472,6 +3502,12 @@ def scan_directory(
     # material gives excluded components when a production one stands beside.
     entries = [e for e in requirement_entry_files(path)
                if not _file_ignored(e, tree_root, ignore_patterns)]
+    # #511: a constraints file pins versions, it installs nothing (pip -c);
+    # named in the run, its packages not in the bill
+    constraints = _constraints_files(path, entries)
+    for entry in [e for e in entries if e in constraints]:
+        tree.note_requirements_constraints(entry)
+    entries = [e for e in entries if e not in constraints]
     if entries:
         family = [*entries, path / "requirements.txt"]
         if path.name == "requirements":

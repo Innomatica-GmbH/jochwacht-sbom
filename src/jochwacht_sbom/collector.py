@@ -337,6 +337,12 @@ def _requirements_read(root: Path) -> list[str]:
             shown = where.name
         role = ", development material: excluded" if dev else ""
         out.append(strip_control_chars(f"{shown} ({count}{role})"))
+    for where in tree.requirements_constraints():          # #511
+        try:
+            shown = where.resolve().relative_to(root.resolve()).as_posix()
+        except (OSError, ValueError):
+            shown = where.name
+        out.append(strip_control_chars(f"{shown} (constraints file, not read)"))
     return out
 
 
