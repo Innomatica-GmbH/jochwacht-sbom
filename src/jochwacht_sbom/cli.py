@@ -560,10 +560,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     if stats.go_tool_missing:
         # #368: said where it is seen — at the very end of the run, whatever
         # path the run takes (bill, --dry-run, --output, --send).
-        from jochwacht_sbom.sbom.scanner import GO_TOOL_MISSING
+        from jochwacht_sbom.sbom.scanner import GO_TOOL_MISSING, GO_TOOL_TOO_OLD
 
+        # #498: Go installed but older than go.mod asks for is no "missing"
+        go_note = (GO_TOOL_TOO_OLD.format(needed=stats.go_needed) if stats.go_needed
+                   else GO_TOOL_MISSING)
         click.get_current_context().call_on_close(
-            lambda: console.print(f"[yellow]Go:[/yellow] {GO_TOOL_MISSING}", soft_wrap=True))
+            lambda: console.print(f"[yellow]Go:[/yellow] {go_note}", soft_wrap=True))
 
     if stats.npm_aliases:
         console.print(f"[dim]{stats.npm_aliases} npm lockfile entr(y/ies) under another "

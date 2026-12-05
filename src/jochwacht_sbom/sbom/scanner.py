@@ -2019,6 +2019,10 @@ GO_UNRESOLVED = "go.mod requirement; the built set needs the Go toolchain"
 GO_TOOL_MISSING = ("Go toolchain missing: the Go part of the bill is imprecise "
                    "(go.mod requirements, not the built modules). "
                    "Create the bill with Go installed.")
+#: #498: the same note when Go is installed but older than go.mod asks for.
+GO_TOOL_TOO_OLD = ("Go toolchain too old: the Go part of the bill is imprecise "
+                   "(go.mod requirements, not the built modules). "
+                   "Create the bill with Go {needed} or newer installed.")
 
 
 def _go_text(file: Path, directory: Path) -> str | None:
@@ -2219,6 +2223,27 @@ def _go_semver_key(version: str) -> tuple[tuple[int, ...], int, str]:
     core, _, pre = version.split("+", 1)[0].partition("-")
     nums = tuple(int(x) if x.isdigit() else 0 for x in core.split("."))
     return nums, 0 if pre else 1, pre
+
+
+def _go_needs_newer(directory: Path) -> str:
+    """#498: the reason from the go line, not from go's error text. syncthing
+    76540b6 (go 1.26.2) with Go 1.22.2 installed got the raw "go list failed
+    (… unknown block type: tool)" — Go 1.22 failed on the tool block before
+    it compared versions — while caddy, in the same situation, got the plain
+    sentence. "" when go.mod asks for no newer Go than the installed one."""
+    text = _go_text(directory / "go.mod", directory)
+    if text is None:
+        return ""
+    needed = str(parse_go_mod(text)["go"])
+    ok, out = _run_go(["env", "GOVERSION"], directory)
+    local = out.strip()
+    if not (ok and needed and re.fullmatch(r"go\d+\.\d+(\.\d+)?", local)
+            and re.fullmatch(r"\d+(\.\d+)*", needed)):
+        return ""
+    if _go_semver_key(needed) <= _go_semver_key(local[2:]):
+        return ""
+    return (f"go.mod asks for Go {needed}, the installed toolchain is {local[2:]}, and "
+            "the collector never lets go download one")
 
 
 def go_stdlib(directory: Path, *, toolchain_used: bool) -> Dependency | None:
@@ -2491,7 +2516,8 @@ def scan_go(path: Path) -> list[Dependency]:
         logger.info("go list -deps: %d linked modules in %s", len(resolved), directory)
         deps = resolved
     else:
-        why = _go_failure[0] if _go_failure else ""
+        why = _go_needs_newer(directory) or (_go_failure[0] if _go_failure else "")
+        _go_failure[:] = [why] if why else []
         vendored = scan_vendor_modules(directory)
         if vendored is not None:
             logger.info("vendor/modules.txt: %d modules in %s", len(vendored), directory)

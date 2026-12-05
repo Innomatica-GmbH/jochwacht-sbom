@@ -86,7 +86,7 @@ jobs:
       # story(494): coz 63f83f4 as a whole; benchmarks/sqlite holds the
       # sqlite amalgamation 3.8.8.2 next to Cargo crates
       - name: coz for the copied library scope story
-        if: env.STORY == 'all' || env.STORY == '494' || env.STORY == '492' || env.STORY == '493' || env.STORY == '500'
+        if: env.STORY == 'all' || env.STORY == '494' || env.STORY == '492' || env.STORY == '493' || env.STORY == '500' || env.STORY == '498'
         shell: bash
         run: |
           T="$RUNNER_TEMP/coz"
@@ -133,6 +133,18 @@ jobs:
           git -C "$T" fetch --quiet --depth 1 https://github.com/matomo-org/matomo.git 0a36ed9e4666754089232dc82464b7747d9bfa9f
           git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           echo "JW_STORY_MATOMO=$T" >> "$GITHUB_ENV"
+      # story(498): a real Go older than the go line of syncthing's go.mod,
+      # in its own folder; only the story puts it on its PATH
+      - name: Go 1.22.2 for the Go reason story
+        if: env.STORY == 'all' || env.STORY == '498'
+        shell: bash
+        run: |
+          T="$RUNNER_TEMP/go1222"
+          mkdir -p "$T"
+          curl -sSfL -o "$T/go.tgz" https://go.dev/dl/go1.22.2.linux-amd64.tar.gz
+          echo "5901c52b7a78002aeff14a21f93e0f064f74ce1360fce51c6ee68cd471216a17  $T/go.tgz" | sha256sum -c -
+          tar -xzf "$T/go.tgz" -C "$T"
+          echo "JW_STORY_GO_OLD=$T/go/bin" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |
