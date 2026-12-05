@@ -3554,6 +3554,11 @@ _TEST_SCOPE_DIRS = frozenset({
     "tests", "test", "test-apps", "examples", "example",
     "minimal-examples", "fixtures", "samples", "benchmarks", "docs",
     "contrib",
+    # #499 (coordination 05.12.2026), whole names, below the project root:
+    # docs material (excalidraw dev-docs, a Docusaurus site of 949 packages),
+    # Jest's __tests__, Conan's test_package (exactly: no test_* family) and
+    # playground as example material (vite)
+    "doc", "dev-docs", "website", "__tests__", "test_package", "playground",
 })
 
 

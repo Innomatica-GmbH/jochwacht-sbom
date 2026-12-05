@@ -97,7 +97,7 @@ jobs:
       # story(490): pnpm lockfiles of real projects: vite and excalidraw
       # (lockfile 9) and vite of August 2023 (lockfile 6)
       - name: pnpm projects for the dev scope story
-        if: env.STORY == 'all' || env.STORY == '490'
+        if: env.STORY == 'all' || env.STORY == '490' || env.STORY == '499'
         shell: bash
         run: |
           clone() {
@@ -115,7 +115,7 @@ jobs:
           } >> "$GITHUB_ENV"
       # story(492): xtuml/masl, 65 Conan recipes (conanfile.py), none read
       - name: masl for the Conan recipe story
-        if: env.STORY == 'all' || env.STORY == '492' || env.STORY == '493' || env.STORY == '500'
+        if: env.STORY == 'all' || env.STORY == '492' || env.STORY == '493' || env.STORY == '500' || env.STORY == '499'
         shell: bash
         run: |
           T="$RUNNER_TEMP/masl"
