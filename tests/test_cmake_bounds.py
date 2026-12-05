@@ -306,7 +306,6 @@ def test_the_target_walk_uses_the_build_file_limit(
         "add_library(fwcore a.c)\n" + "# pad\n" * 1000, encoding="utf-8")
     monkeypatch.setattr(tier4_regex, "MAX_FILE_BYTES", 2000)
     scanner = tier4_regex.RegexScanner()
-    scanner._ensure_db = lambda: False  # type: ignore[method-assign]
     result = scanner.scan("cmake", tmp_path / "CMakeLists.txt", tmp_path)
     assert {d.name for d in result.dependencies} == {"curl", "fwcore"}
 
@@ -320,6 +319,5 @@ def test_the_target_walk_asks_too_large(tmp_path: Path, monkeypatch: pytest.Monk
     (tmp_path / "lib" / "CMakeLists.txt").write_text("add_library(fwcore a.c)\n", encoding="utf-8")
     monkeypatch.setattr(tier4_regex, "too_large", lambda p: p.parent.name == "lib")
     scanner = tier4_regex.RegexScanner()
-    scanner._ensure_db = lambda: False  # type: ignore[method-assign]
     result = scanner.scan("cmake", tmp_path / "CMakeLists.txt", tmp_path)
     assert {d.name for d in result.dependencies} == {"curl", "fwcore"}
