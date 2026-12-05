@@ -176,8 +176,34 @@ def read_idf_manifest(path: Path, root: Path | None = None) -> list[Dependency]:
                             name=name.rpartition("/")[2]))
         else:
             out.append(_registry("esp-idf", name, version_spec, default_namespace="espressif"))
+        if name != "idf":
+            condition = _idf_condition(entry)
+            if condition:
+                out[-1].scope, out[-1].condition = "optional", condition
     logger.info("Found %d components in %s", len(out), path)
     return out
+
+
+def _idf_condition(entry: dict[str, Any]) -> str:
+    """When a manifest entry is used at all (#520): ``rules`` (every
+    ``if`` must hold: target in [esp32p4]), ``matches`` (the first ``if``
+    that holds picks the version) and ``require: no`` (downloaded, not
+    added to the component's requirements). "" when it always is."""
+    parts: list[str] = []
+    rules = entry.get("rules")
+    for rule in rules if isinstance(rules, list) else []:
+        if isinstance(rule, dict) and isinstance(rule.get("if"), str):
+            parts.append(f"if: {rule['if'].strip()}")
+    matches = entry.get("matches")
+    alternatives = [
+        f"{m['if'].strip()}" + (f" → {m['version']}" if isinstance(m.get("version"), str) else "")
+        for m in (matches if isinstance(matches, list) else [])
+        if isinstance(m, dict) and isinstance(m.get("if"), str)]
+    if alternatives:
+        parts.append("matches: " + " | ".join(alternatives))
+    if str(entry.get("require", "")).strip().lower() in ("no", "false"):
+        parts.append("require: no")
+    return "; ".join(parts)
 
 
 def read_idf_lock(path: Path) -> list[Dependency]:

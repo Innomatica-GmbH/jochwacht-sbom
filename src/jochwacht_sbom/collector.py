@@ -711,17 +711,23 @@ def collect_components(
     # report can then say "your project can be built with OpenSSL or LibreSSL
     # — configure once". They are never counted as components, never gating.
     conditional_comps: list[CheckComponent] = []
-    conditional_seen: set[str] = set()
+    conditional_seen: set[str] = set()      # normalised names, for path 2
+    conditional_keys: set[str] = set()      # what one alternative is
 
     def _add_conditional(name: str, version: str, ecosystem: str,
                          condition: str, tier: int,
-                         properties: dict[str, str] | None = None) -> None:
-        ckey = normalize_dep_name(name)
-        if ckey in conditional_seen:
+                         properties: dict[str, str] | None = None,
+                         purl: str = "", declared_range: str = "") -> None:
+        # #520: a purl tells components apart; the normalised name alone
+        # made esp-box-3 one with esp-box (a version suffix is cut off)
+        ckey = purl or normalize_dep_name(name)
+        if ckey in conditional_keys:
             return
-        conditional_seen.add(ckey)
+        conditional_keys.add(ckey)
+        conditional_seen.add(normalize_dep_name(name))
         conditional_comps.append(CheckComponent(
             name=name, version=version, ecosystem=ecosystem,
+            local_purl=purl, declared_range=declared_range,
             source_type="conditional", tier=tier, confidence=0.0,
             # CycloneDX "optional" heisst genau das: kann im Produkt sein,
             # muss aber nicht (Befund 81 Nachtrag). Der leere Scope war die
@@ -777,7 +783,8 @@ def collect_components(
         # it travels marked with its guard, never as a present component.
         if dep.condition:
             _add_conditional(dep.name, dep.version, dep.ecosystem,
-                             dep.condition, _LOCKFILE_TIER, dep.properties)
+                             dep.condition, _LOCKFILE_TIER, dep.properties,
+                             purl=dep.purl or "", declared_range=dep.declared_range or "")
             continue
         key = (_identity(dep.name), dep.version)
         if key in merged:
