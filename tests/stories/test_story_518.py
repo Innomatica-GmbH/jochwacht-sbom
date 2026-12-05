@@ -25,7 +25,9 @@ def test_marlin_lib_deps_in_its_extra_configs(bill: Any) -> None:
     assert "pkg:generic/markyue/Panda_SoftMasterI2C@1.0.3" in purls      # ini/stm32f1.ini
     assert "pkg:github/MarlinFirmware/MarlinSimUI@v26.11.21" in purls     # ini/native.ini
     assert "pkg:generic/USBComposite%20for%20STM32F1@1.0.9" in purls      # stm32f1-maple
-    assert len(b.components) == 11
+    # 13 lines, 13 components (#519: Servo and arduino-libraries/Servo,
+    # SoftwareSerialM and pkElectronics' fork are two each)
+    assert len(b.components) == 13
     out = " ".join(b.output.split())
     assert "no third-party packages are declared" not in out
     assert ("ini/features.ini (15 entries ([features], custom_*) name libraries a build "

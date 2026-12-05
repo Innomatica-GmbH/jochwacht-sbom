@@ -359,7 +359,8 @@ is no longer offered; with `--send` they end with a message.
   `pkg:github/<owner>/<repo>@<ref>` — also a GitHub or GitLab archive
   (`…/archive/refs/tags/2.0.6.zip`, a release download): the repository at
   that ref, never the file name; another host's archive keeps its URL as
-  `download_url`. `idf` itself is the component `esp-idf`
+  `download_url`. A PlatformIO component is its purl: a fork, an archive
+  and the registry package of one name and version are two components `idf` itself is the component `esp-idf`
   with the property `jochwacht:platform`. A manifest entry used for some
   targets only (`rules`, `matches`: `if: target in [esp32p4]`) or with
   `require: "no"` is optional, its condition as `jochwacht:condition`
