@@ -156,10 +156,19 @@ pnpm's own environment, is not the product.
 `go list -deps` names for the build, one version each. Without Go, a
 `vendor/modules.txt` is the list. Without either, the bill holds the
 `require` lines of `go.mod`, each marked `jochwacht:version-unresolved`, and
-the run ends with "Go toolchain missing". go.sum is not a list of the build
+the run ends with "Go toolchain missing" — or, with a Go older than the
+`go` line asks for, "Go toolchain too old" and the version needed. go.sum is not a list of the build
 and is no longer read as one. The Go standard library stands as
 `pkg:golang/stdlib@<version>`, with the version of the toolchain or of
 `go.mod`, and where it came from.
+
+**vcpkg features.** The dependencies of every feature in `vcpkg.json` are
+in the bill, each with `jochwacht:vcpkg-feature` naming the feature. A
+feature in `default-features` is built: its dependencies are required. A
+feature named `tests` or `test` builds the tests: its dependencies are
+excluded ("needed for tests only, not shipped"). Any other feature is built
+only when asked for: optional, with `jochwacht:condition` "vcpkg.json:
+feature <name>".
 
 **Nothing leaves your machine.** The default run transmits nothing.
 

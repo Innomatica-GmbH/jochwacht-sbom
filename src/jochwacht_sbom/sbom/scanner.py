@@ -1113,6 +1113,10 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
 _VCPKG_VERSION_KEYS = ("version", "version-semver", "version-date", "version-string")
 
 
+#: vcpkg features that build the tests (#497): their dependencies ship nothing
+_VCPKG_TEST_FEATURES = frozenset({"test", "tests"})
+
+
 def scan_vcpkg_json(path: Path) -> list[Dependency]:
     """Parse a vcpkg.json manifest."""
     deps: list[Dependency] = []
@@ -1193,7 +1197,12 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
             listed.add(name)
             dep = component(name, minimum)
             dep.properties["vcpkg-feature"] = feature
-            if feature not in default:
+            if feature.lower() in _VCPKG_TEST_FEATURES:
+                # #497: a feature for the tests ships nothing
+                dep.scope = "excluded"
+                dep.scope_reason = (f"vcpkg.json feature {feature}: "
+                                    "needed for tests only, not shipped")
+            elif feature not in default:
                 dep.scope = "optional"
                 dep.condition = f"vcpkg.json: feature {feature}"
             deps.append(dep)

@@ -696,7 +696,8 @@ def collect_components(
     conditional_seen: set[str] = set()
 
     def _add_conditional(name: str, version: str, ecosystem: str,
-                         condition: str, tier: int) -> None:
+                         condition: str, tier: int,
+                         properties: dict[str, str] | None = None) -> None:
         ckey = normalize_dep_name(name)
         if ckey in conditional_seen:
             return
@@ -711,6 +712,8 @@ def collect_components(
             # muss das Werkzeug selbst etwas Ehrliches sagen. "required" waere
             # eine Behauptung ohne Beleg, "excluded" ebenso.
             condition=condition, scope="optional",
+            # #497: what the scanner says of it (vcpkg-feature) stays
+            properties=dict(properties or {}),
         ))
 
     go_versions_unresolved = False
@@ -756,7 +759,7 @@ def collect_components(
         # it travels marked with its guard, never as a present component.
         if dep.condition:
             _add_conditional(dep.name, dep.version, dep.ecosystem,
-                             dep.condition, _LOCKFILE_TIER)
+                             dep.condition, _LOCKFILE_TIER, dep.properties)
             continue
         key = (_identity(dep.name), dep.version)
         if key in merged:
