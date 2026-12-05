@@ -800,10 +800,17 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"jochwacht:not-shipped-reason.[/dim]"
         )
     if material_aus:
+        # #487: the folders that decided it, so a wrong one is seen
+        folders = sorted({c.properties["excluded-folder"] for c in components
+                          if c.scope == "excluded" and not c.scope_reason
+                          and (c.properties or {}).get("excluded-folder")})
+        named = ", ".join(fg(f) for f in folders[:3]) + (
+            f" and {len(folders) - 3} more" if len(folders) > 3 else "")
         console.print(
             f"[dim]{material_aus} component(s) from test/example "
-            f"directories or dev tooling marked scope=excluded — listed, "
-            f"never gating. Adjust via .jochwachtignore.[/dim]"
+            f"directories{f' ({named})' if folders else ''} or dev tooling marked "
+            f"scope=excluded — listed, never gating. Adjust via "
+            f".jochwachtignore.[/dim]", soft_wrap=True,
         )
     if marker_aus:
         console.print(
