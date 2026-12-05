@@ -322,3 +322,27 @@ lib_deps = o/OnlyB@1, o/OnlyA@1
     assert got["Many"] == ("optional", "env:b0, env:b1, env:b2, env:b3, env:b4 … (7 boards)")
     one = _write(tmp_path / "one", "platformio.ini", "[env:only]\nlib_deps = o/L@1\n")
     assert [(d.scope, d.condition) for d in read_platformio_ini(one)] == [("", "")]
+
+
+def test_component_hash_is_a_property(tmp_path: Path) -> None:
+    # #524: a SHA-256 over the files; null (idf) and other forms are left out
+    h = "A" * 64
+    lock = _write(tmp_path, "dependencies.lock", f"""
+dependencies:
+  espressif/a:
+    component_hash: {h}
+    source: {{type: service}}
+    version: 1.0.0
+  espressif/b:
+    component_hash: not-a-sha
+    source: {{type: service}}
+    version: 1.0.0
+  idf:
+    component_hash: null
+    source: {{type: idf}}
+    version: 5.4.0
+manifest_hash: x
+""")
+    got = {d.name: d.properties.get("idf-component-hash") for d in read_idf_lock(lock)}
+    assert got == {"a": "a" * 64, "b": None, "esp-idf": None}
+    assert not [d for d in read_idf_lock(lock) if d.hashes]

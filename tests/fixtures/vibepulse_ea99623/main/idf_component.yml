@@ -1,0 +1,17 @@
+## Waveshares BSP drar in allt panelnära: esp_lcd_co5300 (QSPI, big-endian
+## RGB565, 2-pixelrounder), esp_lcd_touch_cst9217 och esp_lvgl_adapter med
+## LVGL 9. Vi skriver alltså ingen egen drivrutin — se beslutsloggen i
+## ../README.md och reconen i ../spec/hardware.md.
+dependencies:
+  idf: ">=5.5"
+  # Match the shared LVGL raster used by sim/CMakeLists.txt.
+  lvgl/lvgl: "9.5.0"
+  waveshare/esp32_s3_touch_amoled_2_16: "^2.0.1"
+  ## IMU:n för auto-rotationen (P24) — samma leverantör som BSP:n.
+  waveshare/qmi8658: "^2.0.0"
+  ## Vibbe (app_buddy, delas in från ~/Buddy): USB-ljudkortet mot Macens
+  ## ChatGPT Voice + wake word-motorn. tinyusb följer med usb_device_uac.
+  espressif/usb_device_uac: "^1.3.1"
+  espressif/esp-tflite-micro: "^1.3.0"
+  ## Stable local tokenserver discovery on macOS, Windows, and Linux.
+  espressif/mdns: "1.11.3"
