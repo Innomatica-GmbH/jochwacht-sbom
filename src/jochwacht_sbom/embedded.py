@@ -15,7 +15,6 @@ from __future__ import annotations
 import configparser
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -75,29 +74,14 @@ def _pinned_commits(folder: Path, gitmodules: Path) -> set[str]:
     return {s.path for s in pinned(folder, subs) if s.commit}
 
 
-def _west_imports(west_yml: Path) -> list[str]:
-    """``<project>: a, b`` (the allow-list) or ``<project>`` of every
-    project with an ``import:``."""
-    text = _text(west_yml)
-    if text is None:
-        return []
-    try:
-        doc: Any = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return []
-    projects = ((doc or {}).get("manifest") or {}).get("projects") or [] \
-        if isinstance(doc, dict) else []
-    out: list[str] = []
-    for project in projects:
-        if not isinstance(project, dict) or not project.get("import"):
-            continue
-        name = str(project.get("name", "?"))
-        chosen = project["import"].get("name-allowlist") \
-            if isinstance(project["import"], dict) else None
-        if isinstance(chosen, str):
-            chosen = [chosen]
-        out.append(f"{name}: {', '.join(str(c) for c in chosen)}" if chosen else name)
-    return out
+def _west_imports(west_yml: Path, root: Path) -> list[tuple[str, str]]:
+    """``(<project>: a, b, why)`` for every import of *west_yml* that is not
+    followed (#472 follows it inside a west workspace in the scanned folder)."""
+    from jochwacht_sbom.sbom.west import west_imports
+
+    return [(f"{imp.project}: {', '.join(imp.chosen)}" if imp.chosen else imp.project,
+             imp.why_not)
+            for imp in west_imports(west_yml, root) if imp.manifest is None]
 
 
 def _vendor_is_read_or_own(vendor: Path, parent: Path) -> bool:
@@ -161,8 +145,8 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
             rel = _rel(entry, path)
             if tree.is_file(entry):
                 if name == "west.yml":
-                    for imported in _west_imports(entry):
-                        note(f"west import {imported} in {rel} (not followed)")
+                    for imported, why in _west_imports(entry, top):
+                        note(f"west import {imported} in {rel} (not followed: {why})")
                 continue
             if not tree.is_dir(entry) or name.startswith("."):
                 continue
