@@ -1,8 +1,8 @@
 """Code a project embeds without a package manager, and that this collector
 does not read yet (#470).
 
-A git submodule, a ``FetchContent_Populate`` or ``ExternalProject_Add`` that
-downloads, a west ``import:``, a copied library (sbom/data/
+A git submodule whose pinned commit is unknown (#471 reads the others), a
+west ``import:``, a copied library (sbom/data/
 copied_libraries.yaml) and a ``vendor/`` folder are each named, with kind and
 place, so the bill is never taken as complete while they are missing. The
 walk follows the dependency scan: hidden folders and build output are left
@@ -13,7 +13,6 @@ work of #471 to #476; this module only finds them.
 from __future__ import annotations
 
 import configparser
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -25,9 +24,6 @@ from jochwacht_sbom.core.file_limit import too_large
 
 _LIBRARIES = Path(__file__).parent / "sbom" / "data" / "copied_libraries.yaml"
 
-#: A call that fetches code: its arguments name where from.
-_FETCH_CALL = re.compile(r"\b(FetchContent_Populate|ExternalProject_Add)\s*\(", re.IGNORECASE)
-_FETCH_SOURCE = re.compile(r"\b(GIT_REPOSITORY|GIT_TAG|URL|SVN_REPOSITORY|HG_REPOSITORY)\b")
 
 
 @lru_cache(maxsize=1)
@@ -77,27 +73,6 @@ def _pinned_commits(folder: Path, gitmodules: Path) -> set[str]:
     except (OSError, configparser.Error):
         return set()
     return {s.path for s in pinned(folder, subs) if s.commit}
-
-
-def _fetches(cmake_file: Path) -> list[tuple[str, str]]:
-    """(command, name as written) of every FetchContent_Populate and
-    ExternalProject_Add that names a source (a repository, tag or URL); the
-    short ``FetchContent_Populate(name)`` after a declaration is no fetch."""
-    from jochwacht_sbom.analyzer.parsers.cmake import _block
-    from jochwacht_sbom.sbom.project_identity import cmake_code
-
-    text = _text(cmake_file)
-    if text is None:
-        return []
-    code = cmake_code(text, keep_strings=True)
-    out: list[tuple[str, str]] = []
-    for m in _FETCH_CALL.finditer(code):
-        args = _block(code, m.end())
-        if not args or not _FETCH_SOURCE.search(args):
-            continue
-        name = args.split()[0] if args.split() else ""
-        out.append((m.group(1), name))
-    return out
 
 
 def _west_imports(west_yml: Path) -> list[str]:
@@ -185,10 +160,7 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
             name = entry.name
             rel = _rel(entry, path)
             if tree.is_file(entry):
-                if name == "CMakeLists.txt" or name.endswith(".cmake"):
-                    for command, called in _fetches(entry):
-                        note(f"CMake {command} {called} in {rel} (not read)")
-                elif name == "west.yml":
+                if name == "west.yml":
                     for imported in _west_imports(entry):
                         note(f"west import {imported} in {rel} (not followed)")
                 continue
