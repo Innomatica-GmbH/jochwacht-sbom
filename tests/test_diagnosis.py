@@ -56,7 +56,7 @@ def _secret_project(tmp_path: Path) -> Path:
     return proj
 
 
-def _crashing_reader(path: Path) -> list[sbom_scanner.Dependency]:
+def _crashing_reader(path: Path, **_: object) -> list[sbom_scanner.Dependency]:
     # The message carries a customer identifier on purpose — it must not
     # reach the file (a KeyError's message is the key).
     raise KeyError(_SECRET_KEY)

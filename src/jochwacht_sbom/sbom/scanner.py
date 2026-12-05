@@ -2078,40 +2078,55 @@ def _single_module(folder: Path) -> bool:
     return not any((folder / f).is_file() for f in _BUILD_ROOT_FILES[1:])
 
 
-def _pom_parents(path: Path, root: Element, ns: str,
-                 limit: int = 10) -> list[Element]:
-    """The parent poms of *root* that lie in the project (#509): followed by
+#: Why a parent pom was not read (#509, coordination 05.12.2026).
+POM_PARENT_OUTSIDE = "parent pom outside the scanned folder"
+POM_PARENT_REPOSITORY = "parent pom from a repository, not fetched"
+
+
+def _pom_parents(path: Path, root: Element, ns: str, scan_root: Path | None,
+                 limit: int = 10) -> tuple[list[Element], str]:
+    """The parent poms of *root* in the scanned folder (#509): followed by
     ``<relativePath>`` (``../pom.xml`` by default) while the file found is
-    the parent the pom names (same groupId and artifactId). A parent from a
-    repository (commons-parent) is not fetched: it stays open."""
+    the parent the pom names (same groupId and artifactId). Nothing above
+    the scanned folder is read (coordination 05.12.2026: the customer scans
+    what they name). Returns the parents read and, for the first one not
+    read, "g:a:v (reason)"; "" when the chain ends with no parent."""
     out: list[Element] = []
     here, el, n = path, root, ns
     for _ in range(limit):
         parent = el.find(f"{n}parent")
         if parent is None:
-            break
+            return out, ""
+        coord = ":".join(_pom_text(parent.find(f"{n}{t}"))
+                         for t in ("groupId", "artifactId", "version"))
         rel = _pom_text(parent.find(f"{n}relativePath")) or "../pom.xml"
-        candidate = (here.parent / rel)
+        candidate = here.parent / rel
         if candidate.is_dir():
             candidate = candidate / "pom.xml"
         try:
             candidate = candidate.resolve()
+        except (OSError, RuntimeError):
+            return out, f"{coord} ({POM_PARENT_REPOSITORY})"
+        if scan_root is not None and not candidate.is_relative_to(scan_root.resolve()):
+            # a parent the pom names may still sit above, in the checkout:
+            # it is outside what the customer scans either way
+            return out, f"{coord} ({POM_PARENT_OUTSIDE})"
+        try:
             doc = xmlsafe.parse(candidate) if candidate.is_file() else None
         except (ParseError, OSError):
             doc = None
-        if doc is None:
-            break
-        found = doc.getroot()
-        fn = _MAVEN_NS if found.tag.startswith("{") else ""
-        if (_pom_text(found.find(f"{fn}artifactId")) != _pom_text(parent.find(f"{n}artifactId"))
+        found = doc.getroot() if doc is not None else None
+        fn = (_MAVEN_NS if found is not None and found.tag.startswith("{") else "")
+        if found is None or (
+                _pom_text(found.find(f"{fn}artifactId")) != _pom_text(parent.find(f"{n}artifactId"))
                 or _get_pom_own_group_id(found, fn) != _pom_text(parent.find(f"{n}groupId"))):
-            break
+            return out, f"{coord} ({POM_PARENT_REPOSITORY})"
         out.append(found)
         here, el, n = candidate, found, fn
-    return out
+    return out, ""
 
 
-def scan_pom_xml(path: Path) -> list[Dependency]:
+def scan_pom_xml(path: Path, root: Path | None = None) -> list[Dependency]:
     """Parse a Maven pom.xml file for <dependency> elements.
 
     The ``<scope>`` decides (C, 05.12.2026): test, provided and system
@@ -2130,6 +2145,7 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     - Self-references: dependencies whose groupId matches the project's
       own groupId (internal submodule references).
     """
+    scan_root = root          # *root* below is the pom's root element
     deps: list[Dependency] = []
     try:
         doc = xmlsafe.parse(path)   # no DOCTYPE, no entities
@@ -2146,7 +2162,10 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
     own_version = _pom_text(root.find(f"{ns}version"))
     # #509: the local parent chain (relativePath) gives properties and
     # managed versions, the child's own win
-    chain = [root, *_pom_parents(path, root, ns)]
+    parents, unread = _pom_parents(path, root, ns, scan_root)
+    if unread:
+        tree.note_pom_parent_unread(unread)
+    chain = [root, *parents]
     props: dict[str, str] = {}
     pinned: dict[str, str] = {}
     for el in reversed(chain):
@@ -2205,8 +2224,10 @@ def scan_pom_xml(path: Path) -> list[Dependency]:
                   else f"pkg:maven/{name}"),
             declared_range=version if open_version else "",
         )
-        if not version:
+        if not version or open_version:
             tree.note_version_managed(name)
+            if unread:
+                dep.properties["not-resolved-reason"] = unread   # #509
         if id(dep_elem) in for_plugins:
             dep.scope = "excluded"
             dep.scope_reason = "pom.xml plugin dependency: a tool to build with, not shipped"
@@ -3470,6 +3491,12 @@ def scan_directory(
                 ))
             elif scanner_key == "idf_manifest":
                 # a dependencies.lock above it wins (#473)
+                all_deps.extend(_read_with(
+                    scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
+                    root=tree_root,
+                ))
+            elif scanner_key == "pom_xml":
+                # #509: no parent pom above the scanned folder
                 all_deps.extend(_read_with(
                     scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
                     root=tree_root,

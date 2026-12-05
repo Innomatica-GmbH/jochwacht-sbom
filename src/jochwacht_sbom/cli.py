@@ -846,6 +846,11 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"Not in the bill: {no_licence} of {len(real)} component(s) "
             f"without a licence, {no_hash} without a checksum.", soft_wrap=True)
     _say_without_version(real, stats.requirements_incomplete, stats.version_managed)
+    for parent in stats.pom_parents_unread:
+        # #509: named, never fetched, never read above the scanned folder
+        console.print(f"Maven: parent {fg(parent)} not read: the versions and "
+                      f"properties it sets stay open (jochwacht:not-resolved-reason).",
+                      soft_wrap=True)
     from jochwacht_sbom.collector import GO_SUM_NOTE, YARN_BERRY_NOTE
 
     if GO_SUM_NOTE in stats.checksums_not_read:
