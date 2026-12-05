@@ -95,7 +95,7 @@ def copied_components(path: Path, *, max_depth: int = 5) -> list[Any]:
     """The copied libraries of the list in *path* as components (#476),
     with the version their files state."""
     from jochwacht_sbom.sbom import copied
-    from jochwacht_sbom.sbom.scanner import material_folder, project_roots
+    from jochwacht_sbom.sbom.scanner import material_folder, material_reason, project_roots
 
     root = path.resolve()
     roots = project_roots(path)
@@ -109,6 +109,7 @@ def copied_components(path: Path, *, max_depth: int = 5) -> list[Any]:
         where = material_folder(folder, path, roots)
         if where:
             dep.scope = "excluded"
+            dep.scope_reason = material_reason(where)
             dep.properties["excluded-folder"] = where
         else:
             dep.scope = "required"

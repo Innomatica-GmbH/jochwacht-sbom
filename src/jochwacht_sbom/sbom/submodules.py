@@ -95,6 +95,39 @@ def pinned(folder: Path, subs: list[tuple[str, str]]) -> list[Submodule]:
     return out
 
 
+#: #540 (coordination 05.12.2026): a package manager checked in as a
+#: submodule is a tool to build with — by its repository only, never by
+#: its folder name (host/owner/repo, lower case)
+PACKAGE_MANAGER_REPOS = {"github.com/microsoft/vcpkg": "vcpkg"}
+PACKAGE_MANAGER_REASON = ("package manager {name} as a git submodule: a tool to build "
+                          "with, not shipped")
+
+
+def _repository(url: str, folder: Path) -> str:
+    """host/owner/repo of a submodule URL, lower case; "" if unknown. A
+    relative URL (vowpal_wabbit: ../../microsoft/vcpkg.git) is relative to
+    the superproject's own remote, read from its git config, never asked."""
+    url = url.strip()
+    if url.startswith(("./", "../")):
+        base = (_git(["config", "--get", "remote.origin.url"], folder) or "").strip()
+        if not base:
+            return ""
+        base_repo = _repository(base, folder)
+        if not base_repo:
+            return ""
+        parts = base_repo.split("/")
+        for step in url.split("/"):
+            if step == "..":
+                if len(parts) <= 1:
+                    return ""
+                parts.pop()
+            elif step not in ("", "."):
+                parts.append(step)
+        url = "https://" + "/".join(parts)
+    m = re.match(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+(.+?)(?:\.git)?/*$", url, re.I)
+    return f"{m.group(1)}/{m.group(2)}".lower() if m else ""
+
+
 def version_of_tag(tag: str) -> str:
     """The version a release tag names, "" when it names none."""
     m = _TAG_VERSION.match(tag)
@@ -171,10 +204,15 @@ def scan_gitmodules(path: Path) -> list[object]:
                                        "tree or no git here")
         ref = props.get("git-tag") or sub.commit
         name, purl = _name_and_purl(sub.url, ref)
-        deps.append(Dependency(
+        dep = Dependency(
             name=name, version=version, ecosystem="github" if purl.startswith(
                 "pkg:github/") else "generic",
             purl=purl, properties=props,
-        ))
+        )
+        tool = PACKAGE_MANAGER_REPOS.get(_repository(sub.url, path.parent))
+        if tool:
+            dep.scope = "excluded"
+            dep.scope_reason = PACKAGE_MANAGER_REASON.format(name=tool)
+        deps.append(dep)
     logger.info("Found %d submodules in %s", len(deps), path)
     return deps
