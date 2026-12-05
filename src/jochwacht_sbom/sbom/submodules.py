@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from jochwacht_sbom.core.log import get_logger
+from jochwacht_sbom.sbom.copied import FILE_VERSION_NOTE
 
 logger = get_logger(__name__)
 
@@ -118,6 +119,21 @@ def _name_and_purl(url: str, ref: str) -> tuple[str, str]:
     return repo, f"pkg:generic/{quote(repo, safe='')}{at}"
 
 
+def _version_from_files(top: Path, sub_path: str) -> tuple[str, str] | None:
+    """(version, "from file …") when the checked-out submodule is a library
+    of the list (sbom/data/copied_libraries.yaml) whose files state one."""
+    from jochwacht_sbom.sbom import copied
+
+    folder = top / sub_path
+    lib = copied.match(folder)
+    if lib is None:
+        return None
+    version, where, _note = copied.read_version(folder, lib)
+    if not version:
+        return None
+    return version, copied.origin(where, sub_path)
+
+
 def scan_gitmodules(path: Path) -> list[object]:
     """The submodules of a ``.gitmodules`` as components."""
     from jochwacht_sbom.sbom.scanner import Dependency
@@ -140,6 +156,11 @@ def scan_gitmodules(path: Path) -> list[object]:
             version = sub.tags[0]
             props["git-tag"] = sub.tags[0]
             props["version-source"] = "the tag on the pinned commit"
+        elif sub.commit and (from_files := _version_from_files(path.parent, sub.path)):
+            # #476: checked out, its own files state the version (paho.mqtt.c
+            # version.major/minor/patch); the commit stays git-commit
+            version, props["version-source"] = from_files
+            props["version-note"] = FILE_VERSION_NOTE
         elif sub.commit:
             version = sub.commit
             props["version-source"] = "the pinned commit; no tag on it is known here"
