@@ -1929,6 +1929,15 @@ def scan_pnpm_lock_yaml(path: Path) -> list[Dependency]:
     return deps
 
 
+def _gradle_ships(configuration: str) -> bool:
+    """Whether a Gradle configuration goes into the product (#508): a
+    compile or runtime classpath (also of a variant, releaseRuntimeClasspath)
+    that is not one of the tests (testRuntimeClasspath,
+    androidTestCompileClasspath, testFixturesRuntimeClasspath)."""
+    return (re.search(r"(^c|C)ompileClasspath$|(^r|R)untimeClasspath$", configuration)
+            is not None and "test" not in configuration.lower())
+
+
 def scan_gradle_lockfile(path: Path) -> list[Dependency]:
     """Parse a Gradle gradle.lockfile (text format)."""
     deps: list[Dependency] = []
@@ -1943,17 +1952,25 @@ def scan_gradle_lockfile(path: Path) -> list[Dependency]:
         if not stripped or stripped.startswith("#"):
             continue
         # Format: group:artifact:version=configuration(s)
-        entry = stripped.split("=")[0].strip()
-        parts = entry.split(":")
+        entry, _, confs = stripped.partition("=")
+        parts = entry.strip().split(":")
         if len(parts) == 3:
             group, artifact, version = parts
             name = f"{group}/{artifact}"
-            deps.append(Dependency(
+            dep = Dependency(
                 name=name,
                 version=version,
                 ecosystem="maven",
                 purl=_make_purl("maven", name, version),
-            ))
+            )
+            configurations = sorted(c.strip() for c in confs.split(",") if c.strip())
+            if configurations and not any(map(_gradle_ships, configurations)):
+                # #508: only in test classpaths, annotation processors or
+                # build tools (solr: 106 of 450, ratDeps, swaggerBuild …)
+                dep.scope = "excluded"
+                dep.scope_reason = ("gradle.lockfile: only in " + ", ".join(configurations)
+                                    + "; not shipped")
+            deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
