@@ -485,6 +485,9 @@ class PomXmlParser:
             props["project.groupId"] = group_el.text.strip()
 
         deps: list[BuildFileDependency] = []
+        # #505: a build plugin's dependency is a tool to build with
+        for_plugins = {id(d) for pl in root.iter(f"{ns}plugin")
+                       for d in pl.iter(f"{ns}dependency")}
 
         # Find all <dependency> elements
         for dep_el in root.iter(f"{ns}dependency"):
@@ -500,6 +503,12 @@ class PomXmlParser:
             artifact_id = aid_el.text.strip()
             raw_ver = ver_el.text.strip() if ver_el is not None and ver_el.text else ""
             version = _resolve_props(raw_ver, props)
+            scope_el = dep_el.find(f"{ns}scope")
+            scope = (scope_el.text or "").strip().lower() if scope_el is not None else ""
+            if scope == "import":
+                continue                     # a BOM: a list of versions, no dependency
+            if id(dep_el) in for_plugins:
+                scope = "plugin"
 
             name = f"{group_id}:{artifact_id}" if group_id else artifact_id
             deps.append(BuildFileDependency(
@@ -510,6 +519,7 @@ class PomXmlParser:
                 confidence=_CONFIDENCE,
                 tier=self.tier,
                 detection_method="xml-pom",
+                scope=scope,
             ))
 
         return ScanResult(tier=self.tier, scanner_name=self.name, dependencies=deps)

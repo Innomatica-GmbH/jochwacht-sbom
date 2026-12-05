@@ -327,6 +327,13 @@ def _build_part(entry: Path) -> str:
     return ""
 
 
+def _maven_not_shipped(scope: str) -> str:
+    """The reason a Maven scope ships nothing (#505), "" when it ships."""
+    from jochwacht_sbom.sbom.scanner import MAVEN_NOT_SHIPPED, MAVEN_PLUGIN_REASON
+
+    return MAVEN_PLUGIN_REASON if scope == "plugin" else MAVEN_NOT_SHIPPED.get(scope, "")
+
+
 #: #513: what the bill says of an entry of a Gradle version catalog.
 GRADLE_CATALOG_REASON = ("Gradle version catalog: declared, its use in the build "
                          "scripts not read")
@@ -972,6 +979,11 @@ def collect_components(
             scope="excluded" if is_excluded else "optional",
             properties={"excluded-folder": src_folder} if src_folder else {},
         )
+        maven_reason = _maven_not_shipped(pdep.scope) if pdep.ecosystem == "maven" else ""
+        if maven_reason:
+            # #505: the pipeline's pom reader says the scope too (an own
+            # module at test scope: dcm4che-test-data)
+            merged[key].scope, merged[key].scope_reason = "excluded", maven_reason
         if pdep.detection_method == "tomllib-gradle-catalog":
             # #513 (coordination 05.12.2026): a version catalog is a menu; what
             # the build uses stands in its build scripts, which are not read

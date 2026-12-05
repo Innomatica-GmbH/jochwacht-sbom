@@ -2059,8 +2059,9 @@ def _get_pom_own_group_id(root: Element, ns: str) -> str:
     return ""
 
 
+MAVEN_PLUGIN_REASON = "pom.xml plugin dependency: a tool to build with, not shipped"
 #: Maven scopes whose dependency does not ship with the product (C, 05.12.2026)
-_MAVEN_NOT_SHIPPED = {
+MAVEN_NOT_SHIPPED = {
     "test": "pom.xml scope test: needed for tests only, not shipped",
     "provided": "pom.xml scope provided: supplied by the runtime environment, not shipped",
     "system": "pom.xml scope system: local jar, not resolved",
@@ -2245,10 +2246,10 @@ def scan_pom_xml(path: Path, root: Path | None = None) -> list[Dependency]:
                 dep.properties["not-resolved-reason"] = unread   # #509
         if id(dep_elem) in for_plugins:
             dep.scope = "excluded"
-            dep.scope_reason = "pom.xml plugin dependency: a tool to build with, not shipped"
-        elif scope in _MAVEN_NOT_SHIPPED:
+            dep.scope_reason = MAVEN_PLUGIN_REASON
+        elif scope in MAVEN_NOT_SHIPPED:
             dep.scope = "excluded"
-            dep.scope_reason = _MAVEN_NOT_SHIPPED[scope]
+            dep.scope_reason = MAVEN_NOT_SHIPPED[scope]
         deps.append(dep)
 
     logger.info("Found %d dependencies in %s", len(deps), path)
