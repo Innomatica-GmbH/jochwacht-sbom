@@ -72,6 +72,7 @@ def reset_unreadable() -> None:
     _REQ_INCOMPLETE.clear()
     _REQ_CONSTRAINTS.clear()
     _VERSION_MANAGED.clear()
+    _POM_PARENTS_UNREAD.clear()
 
 
 #: Resolved path → (path as given, why) of a file a reader could not
@@ -204,6 +205,17 @@ def requirements_incomplete() -> list[tuple[Path, str]]:
 #: 05.12.2026): the version comes from a dependencyManagement — a parent
 #: POM's or an imported BOM's — which the collector does not resolve.
 _VERSION_MANAGED: set[str] = set()
+
+#: Parent poms not read (#509): "g:a:v (reason)".
+_POM_PARENTS_UNREAD: set[str] = set()
+
+
+def note_pom_parent_unread(text: str) -> None:
+    _POM_PARENTS_UNREAD.add(text)
+
+
+def pom_parents_unread() -> list[str]:
+    return sorted(_POM_PARENTS_UNREAD)
 
 
 def note_version_managed(name: str) -> None:

@@ -177,9 +177,12 @@ compile and runtime are required, an `import` (a BOM) and every
 `<dependencyManagement>` pin are no dependency. A dependency of a build
 plugin is excluded as a tool to build with. A version `${property}` and a
 version left to `<dependencyManagement>` come from the pom and from its
-parents in the project (`<relativePath>`, `../pom.xml` by default, when
-that file is the parent the pom names); a parent from a repository is not
-fetched. An open version keeps the dependency, its range is the
+parents inside the scanned folder (`<relativePath>`, `../pom.xml` by
+default, when that file is the parent the pom names). Nothing above the
+scanned folder is read and no parent is fetched: such a parent is named in
+the run, and what it would set stays open with
+`jochwacht:not-resolved-reason` ("parent pom outside the scanned folder",
+"parent pom from a repository, not fetched"). An open version keeps the dependency, its range is the
 placeholder. A dependency at `${project.version}` is a module of the
 project itself.
 

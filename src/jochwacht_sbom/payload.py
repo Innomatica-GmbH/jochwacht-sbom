@@ -124,6 +124,8 @@ class CheckStats(BaseModel):
     requirements_incomplete: list[str] = Field(default_factory=list, exclude=True)
     #: Maven components a pom.xml lists without a version (dependencyManagement).
     version_managed: list[str] = Field(default_factory=list, exclude=True)
+    #: #509: parent poms not read, "g:a:v (reason)"
+    pom_parents_unread: list[str] = Field(default_factory=list, exclude=True)
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)

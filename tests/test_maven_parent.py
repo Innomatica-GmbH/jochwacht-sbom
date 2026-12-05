@@ -50,3 +50,15 @@ def test_another_pom_above_is_no_parent(tmp_path: Path) -> None:
     (tmp_path / "child").mkdir()
     (tmp_path / "child" / "pom.xml").write_text(CHILD.format(rel=""), encoding="utf-8")
     assert _versions(tmp_path / "child" / "pom.xml") == {"org.lib/lib": "1.2", "org.m/m": ""}
+
+
+def test_nothing_above_the_scanned_folder_is_read(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text(PARENT.format(aid="parent"), encoding="utf-8")
+    (tmp_path / "child").mkdir()
+    (tmp_path / "child" / "pom.xml").write_text(CHILD.format(rel=""), encoding="utf-8")
+    deps = {d.name: d for d in scan_pom_xml(tmp_path / "child" / "pom.xml",
+                                            root=tmp_path / "child")}
+    assert deps["org.m/m"].version == ""
+    assert deps["org.m/m"].properties["not-resolved-reason"] == \
+        "org.acme:parent:2.0 (parent pom outside the scanned folder)"
+    assert deps["org.lib/lib"].version == "1.2"           # its own property
