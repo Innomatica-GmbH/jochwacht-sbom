@@ -35,7 +35,13 @@ def test_a_tests_folder_above_the_project_changes_nothing(tmp_path: Path) -> Non
     for where in (plain, below):
         shutil.copytree(DCM4CHE, where, ignore=shutil.ignore_patterns("SOURCE.md"))
     assert _scopes(plain) == _scopes(below)
-    assert "excluded" not in _scopes(below)
+    # nothing for the folder; the one excluded is dcm4che-test-data, an own
+    # module at <scope>test</scope> (#505)
+    comps = json.loads((below.parent / "app.json").read_text(encoding="utf-8"))["components"]
+    excluded = [c for c in comps if c.get("scope") == "excluded"]
+    assert [c["name"] for c in excluded] == ["org.dcm4che/dcm4che-test-data"]
+    assert not [p for c in comps for p in c.get("properties", [])
+                if p["name"] == "jochwacht:excluded-folder"]
 
 
 def test_test_material_inside_the_project_stays_excluded(tmp_path: Path) -> None:

@@ -24,6 +24,9 @@ class BuildFileDependency(BaseModel):
     confidence: float = 1.0
     tier: int = 0              # 0=LLM, 1-5=Pipeline tier
     detection_method: str = "" # e.g. "cargo-metadata", "regex-cmake", "treesitter-meson"
+    #: #505: what the file says of the role, as written: Maven's <scope>
+    #: (test, provided, system …) or "plugin" for a build plugin's dependency
+    scope: str = ""
 
 
 class BuildFileArtifact(BaseModel):

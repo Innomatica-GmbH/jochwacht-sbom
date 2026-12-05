@@ -60,3 +60,15 @@ def test_a_module_of_its_own_build_is_no_dependency(tmp_path: Path) -> None:
     (tmp_path / "app" / "pom.xml").write_text(POM, encoding="utf-8")
     assert "org.acme/other" not in _read(tmp_path / "app")
     assert "org.acme/other" not in _read(tmp_path)
+
+
+def test_the_pipeline_reader_reads_the_scope(tmp_path: Path) -> None:
+    from jochwacht_sbom.analyzer.pipeline.tier2_structured import PomXmlParser
+
+    (tmp_path / "pom.xml").write_text(POM, encoding="utf-8")
+    found = {d.name: d.scope for d in
+             PomXmlParser().scan("maven", tmp_path / "pom.xml", tmp_path).dependencies}
+    assert "org.bom:bom" not in found                      # import: no dependency
+    assert found["org.t:t"] == "test" and found["org.p:p"] == "provided"
+    assert found["org.s:s"] == "system" and found["org.run:run"] == "runtime"
+    assert found["org.ow2.asm:asm"] == "plugin"
