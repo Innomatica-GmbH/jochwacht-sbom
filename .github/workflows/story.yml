@@ -56,7 +56,7 @@ jobs:
       # with externals/paho.mqtt.c checked out, as `git submodule update`
       # leaves it. The story also uses the clone of 471 above.
       - name: sqlite and a checked-out paho.mqtt.c for the copy story
-        if: env.STORY == 'all' || env.STORY == '476'
+        if: env.STORY == 'all' || env.STORY == '476' || env.STORY == '494'
         shell: bash
         run: |
           S="$RUNNER_TEMP/sqlite"
@@ -83,6 +83,17 @@ jobs:
           git -C "$T" fetch --quiet --depth 1 https://github.com/yoziru/tesla-ble.git 67ec5c7ff8cf14664d76810d9f8e3fb4b499387a
           git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           echo "JW_STORY_TESLA=$T" >> "$GITHUB_ENV"
+      # story(494): coz 63f83f4 as a whole; benchmarks/sqlite holds the
+      # sqlite amalgamation 3.8.8.2 next to Cargo crates
+      - name: coz for the copied library scope story
+        if: env.STORY == 'all' || env.STORY == '494'
+        shell: bash
+        run: |
+          T="$RUNNER_TEMP/coz"
+          git init --quiet "$T"
+          git -C "$T" fetch --quiet --depth 1 https://github.com/plasma-umass/coz.git 63f83f4f053bbea30009fab970e8000215299047
+          git -C "$T" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+          echo "JW_STORY_COZ=$T" >> "$GITHUB_ENV"
       - name: "story ${{ env.STORY }}"
         shell: bash
         run: |

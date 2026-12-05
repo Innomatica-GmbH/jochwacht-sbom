@@ -3411,9 +3411,10 @@ def material_folder(where: Path, path: Path, roots: tuple[Path, ...]) -> str:
     """The folder that makes *where* test/example material, relative to the
     scanned *path* ("examples/foo"), or "" (#487). Only parts BELOW the
     nearest project root count: never the scanned folder itself, a folder
-    above it (#430) or a west manifest repository."""
-    if not where.is_absolute():
-        where = path / where
+    above it (#430) or a west manifest repository. *where* is spelled as
+    *path* is (both relative to the working folder, or both absolute): a
+    relative *where* is not prefixed with *path* again — that made
+    "coz/benchmarks" of a scan of "coz" (measured 05.12.2026)."""
 
     def inside(base: Path) -> tuple[str, ...] | None:
         for a, b in ((where, base), (where.resolve(), base.resolve())):
