@@ -457,8 +457,9 @@ line, `#` comments.
 **Quality rules**: component identity is (name, version,
 ecosystem), for PlatformIO the purl — nested second versions of one package are kept as own rows
 (the older nested version is often the vulnerable one); build tools and
-system libraries (`Doxygen`, `-lanl`, `find_package(Git)`, …) are
-dropped via a curated 950-name skip list — your own `jochwacht-deps.yaml`
+system libraries named in build scripts (CMake, Make, Meson, Autotools:
+`Doxygen`, `-lanl`, `find_package(Git)`, …) are dropped via a curated
+skip list of 954 names — your own `jochwacht-deps.yaml`
 declarations are never skipped; `*` and guessed versions are never
 reported — a missing version is shown as honestly missing. If no
 supported build system is found, no SBOM is written and the tool tells
