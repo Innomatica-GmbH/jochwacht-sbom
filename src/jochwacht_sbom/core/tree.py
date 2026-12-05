@@ -70,6 +70,7 @@ def reset_unreadable() -> None:
     _NOT_UNDERSTOOD.clear()
     _REQUIREMENTS.clear()
     _REQ_INCOMPLETE.clear()
+    _REQ_CONSTRAINTS.clear()
     _VERSION_MANAGED.clear()
 
 
@@ -164,6 +165,19 @@ def note_requirements_dev(path: Path) -> None:
         key = str(path)
     if key in _REQUIREMENTS:
         _REQUIREMENTS[key][2] = True
+
+
+#: Constraints files met as requirements files (#511): named, not read.
+_REQ_CONSTRAINTS: list[Path] = []
+
+
+def note_requirements_constraints(path: Path) -> None:
+    if path not in _REQ_CONSTRAINTS:
+        _REQ_CONSTRAINTS.append(path)
+
+
+def requirements_constraints() -> list[Path]:
+    return sorted(_REQ_CONSTRAINTS)
 
 
 def requirements_files() -> list[tuple[Path, int, bool]]:

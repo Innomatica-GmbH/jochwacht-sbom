@@ -149,7 +149,9 @@ the scanned folder. A file named as development material (`dev.txt`,
 `requirements-test.txt`, `requirements_test_pre_commit.txt`) gives excluded
 components when a production one stands beside it. The run names every
 requirements file it read with its number ("requirements_all.txt (1196)");
-a line in `.jochwachtignore` leaves one out. A `pnpm-lock.yaml` with two documents is read; the first,
+a line in `.jochwachtignore` leaves one out. A constraints file
+(`requirements-constraints.txt`, or a file only a `-c` names) pins
+versions and installs nothing: it is named in the run, not read. A `pnpm-lock.yaml` with two documents is read; the first,
 pnpm's own environment, is not the product.
 
 **Go: the built modules.** With Go installed, the bill holds the modules
