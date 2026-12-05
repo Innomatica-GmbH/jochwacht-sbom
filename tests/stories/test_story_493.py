@@ -45,12 +45,19 @@ def test_coz_range_is_declared_and_build_requires_do_not_ship(bill: Any) -> None
 
 @pytest.mark.story(493)
 def test_masl_ranges_keep_their_user_and_count_as_without_version(bill: Any) -> None:
-    b = bill(_tree("JW_STORY_MASL"))
+    root = _tree("JW_STORY_MASL")
+    b = bill(root)
     c = _conan(b.components)
-    assert len(c) == 40 and all("version" not in x for x in c.values())
-    assert c["xtuml_sql"]["purl"] == "pkg:conan/xtuml_sql?user=xtuml"
+    # the 40 of all/conanfile.txt (since #500 the recipes add more)
+    names = [line.split("/", 1)[0] for line in
+             (root / "all" / "conanfile.txt").read_text(encoding="utf-8").splitlines()
+             if "/[" in line]
+    assert len(names) == 40
+    for name in names:
+        assert "version" not in c[name] and c[name]["purl"].endswith("?user=xtuml"), name
+        assert props(c[name])["jochwacht:declared-range"].startswith(">=")
     assert props(c["xtuml_sql"])["jochwacht:declared-range"] == ">=1.0 <2"
-    assert "40 declared only as a range" in " ".join(b.output.split())
+    assert "declared only as a range (xtuml_amqp_client >=1.0 <2)" in " ".join(b.output.split())
 
 
 @pytest.mark.story(493)

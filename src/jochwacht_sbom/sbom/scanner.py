@@ -397,6 +397,40 @@ def scan_conanfile_txt(path: Path) -> list[Dependency]:
     return deps
 
 
+def scan_conanfile_py(path: Path) -> list[Dependency]:
+    """A Conan recipe, read statically (#500, :mod:`.conan_recipe`): never
+    executed. Literal requirements become components with the roles of
+    conanfile.txt (#493); one below an ``if`` is optional with its guard as
+    the condition. What the recipe computes in Python is counted and named
+    at the end of the run."""
+    from jochwacht_sbom.sbom import conan_recipe
+
+    try:
+        recipe = conan_recipe.read_file(path)
+    except (SyntaxError, ValueError, OSError, UnicodeDecodeError) as exc:
+        _not_understood(path, exc)
+        return []
+    deps: list[Dependency] = []
+    for req in recipe.requirements:
+        dep = conan_dependency(req.ref)
+        if dep is None:
+            recipe.dynamic += 1
+            continue
+        why = conan_recipe.ROLES[req.role]
+        if why:
+            dep.scope = "excluded"
+            dep.scope_reason = f"conanfile.py {req.role}: {why}"
+        elif req.condition:
+            dep.scope = "optional"
+            dep.condition = f"conanfile.py: {req.condition}"
+        deps.append(dep)
+    if recipe.dynamic:
+        tree.note_not_understood(
+            path, f"{recipe.dynamic} requirement(s) computed in Python, not read")
+    logger.info("Found %d dependencies in %s", len(deps), path)
+    return deps
+
+
 #: ``-r FILE`` / ``--requirement FILE`` (pip): another requirements file.
 _REQ_INCLUDE = re.compile(r"^(?:-r|--requirement)(?:\s*=\s*|\s+)(\S+)$")
 
@@ -2970,6 +3004,7 @@ def _find_fpga_files(
 _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "conan.lock": ("conan_lock", None),
     "conanfile.txt": ("conanfile_txt", None),
+    "conanfile.py": ("conanfile_py", None),
     "requirements.txt": ("requirements_txt", None),
     "pyproject.toml": ("pyproject_toml", None),
     "poetry.lock": ("poetry_lock", None),
@@ -3025,6 +3060,7 @@ _SCANNER_FUNCS = {
     "library_properties": _firmware("read_library_properties"),
     "conan_lock": scan_conan_lock,
     "conanfile_txt": scan_conanfile_txt,
+    "conanfile_py": scan_conanfile_py,
     "requirements_txt": scan_requirements_txt,
     "pyproject_toml": scan_pyproject_toml,
     "poetry_lock": scan_poetry_lock,
