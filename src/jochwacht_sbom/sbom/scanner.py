@@ -1191,6 +1191,13 @@ def scan_cmake(
     return deps
 
 
+def scan_gitmodules(path: Path) -> list[Dependency]:
+    """Git submodules — :mod:`jochwacht_sbom.sbom.submodules` (#471)."""
+    from jochwacht_sbom.sbom.submodules import scan_gitmodules as read
+
+    return read(path)  # type: ignore[return-value]
+
+
 def scan_west_manifest(path: Path) -> list[Dependency]:
     """Parse a Zephyr ``west.yml`` — shared code in :mod:`jochwacht_sbom.sbom.west`."""
     from jochwacht_sbom.sbom.west import read_west_manifest
@@ -2814,6 +2821,8 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "CMakeLists.txt": ("cmake", None),
     file_names.DEPS: ("jochwacht_deps", None),
     "west.yml": ("west_manifest", None),
+    # git submodules with their pinned commit (#471)
+    ".gitmodules": ("gitmodules", None),
     "Cargo.lock": ("cargo_lock", None),
     "package-lock.json": ("package_lock_json", None),
     "yarn.lock": ("yarn_lock", None),
@@ -2847,6 +2856,7 @@ _SCANNER_FUNCS = {
     # option/cache context) — deliberately not in this uniform-signature map.
     "jochwacht_deps": scan_jochwacht_deps,
     "west_manifest": scan_west_manifest,
+    "gitmodules": scan_gitmodules,
     "cargo_lock": scan_cargo_lock,
     "package_lock_json": scan_package_lock_json,
     "yarn_lock": scan_yarn_lock,
@@ -3124,9 +3134,12 @@ def load_ignore_patterns(root: Path) -> list[str]:
     an exclusion file the customer already has — the scan would get larger
     and nothing would say why.
     """
+    # #471: a checked-out submodule is one component (from .gitmodules), its
+    # own build files are not the project's: left out like an ignored folder.
+    submodules = _submodule_patterns(root)
     ignore_file = file_names.find(root, IGNORE_FILENAME)
     if ignore_file is None:
-        return []
+        return submodules
     try:
         lines = ignore_file.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
@@ -3139,7 +3152,22 @@ def load_ignore_patterns(root: Path) -> list[str]:
     ]
     if patterns:
         logger.info("Loaded %d ignore patterns from %s", len(patterns), ignore_file)
-    return patterns
+    return patterns + submodules
+
+
+def _submodule_patterns(root: Path) -> list[str]:
+    """The submodule paths of *root*'s ``.gitmodules`` as literal patterns."""
+    import glob
+
+    from jochwacht_sbom.sbom.submodules import read_gitmodules
+
+    gitmodules = root / ".gitmodules"
+    if not gitmodules.is_file():
+        return []
+    try:
+        return [glob.escape(sub) for sub, _ in read_gitmodules(gitmodules)]
+    except (OSError, ValueError):
+        return []
 
 
 def _image_packages(path: Path, read_files: list[Path] | None) -> list[Dependency]:

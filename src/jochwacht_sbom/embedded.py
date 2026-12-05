@@ -68,6 +68,17 @@ def _submodules(gitmodules: Path) -> list[str]:
             if s.startswith("submodule") and parser.has_option(s, "path")]
 
 
+def _pinned_commits(folder: Path, gitmodules: Path) -> set[str]:
+    """The submodule paths whose pinned commit the project's git names."""
+    from jochwacht_sbom.sbom.submodules import pinned, read_gitmodules
+
+    try:
+        subs = read_gitmodules(gitmodules)
+    except (OSError, configparser.Error):
+        return set()
+    return {s.path for s in pinned(folder, subs) if s.commit}
+
+
 def _fetches(cmake_file: Path) -> list[tuple[str, str]]:
     """(command, name as written) of every FetchContent_Populate and
     ExternalProject_Add that names a source (a repository, tag or URL); the
@@ -161,9 +172,13 @@ def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
         entries = tree.entries(folder)
         for entry in entries:
             if entry.name == ".gitmodules" and tree.is_file(entry):
+                known = _pinned_commits(folder, entry)
                 for sub in _submodules(entry):
                     modules.add(_rel(folder / sub, path))
-                    note(f"submodule {_rel(folder / sub, path)} (not read)")
+                    if sub not in known:
+                        # #471 reads a submodule with its commit; without git
+                        # or outside a git work tree the commit is unknown
+                        note(f"submodule {_rel(folder / sub, path)} (pinned commit unknown)")
         for entry in entries:
             if not tree.inside(entry, top):
                 continue
