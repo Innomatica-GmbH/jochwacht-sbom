@@ -259,6 +259,8 @@ def build_cyclonedx(
             product["licenses"] = licences
     if release and release != version:
         product["properties"] = [{"name": "jochwacht:release-label", "value": release}]
+    if stats.repo_parts:     # #606: the product's repositories, never in components
+        product["components"] = stats.repo_parts
     return {
         "bomFormat": "CycloneDX",
         "specVersion": spec_version,
