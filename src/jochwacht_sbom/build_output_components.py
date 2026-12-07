@@ -13,8 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from jochwacht_sbom.build_recipe import NO_PKGDATA, YoctoRecipes
 from jochwacht_sbom.build_release import BuildRelease
-from jochwacht_sbom.build_upstream import YoctoUpstream
 from jochwacht_sbom.payload import CheckComponent
 
 #: Confidence assigned to lockfile-derived components (structured parse).
@@ -116,7 +116,7 @@ def _buildroot_build_components(
         where = Path(os.path.relpath(root, path)).as_posix()
         warnings.extend(f"Buildroot build at {where}: {w}" for w in build.warnings)
         products.append((build.product_name, build.product_version, "buildroot", own))
-    from jochwacht_sbom.sbom.classify import _purl_needs_cleaning, strip_control_chars
+    from jochwacht_sbom.sbom.classify import strip_control_chars
 
     # Buildroot's SBOM is foreign text: control, format and separator
     # characters leave name, version, purl, CPE and licence before anything
@@ -148,9 +148,7 @@ def _buildroot_build_components(
                 origin = f"{origin}; {clean(said.evidence)}"
             out.append(CheckComponent(
                 name=clean(pkg.name), version=clean(pkg.version), ecosystem="buildroot",
-                local_purl=("" if _purl_needs_cleaning(pkg.purl)
-                            else BuildRelease.qualify(pkg.purl, "buildroot", distro=release,
-                                                      upstream=clean(pkg.name))),
+                local_purl=_buildroot_purl(pkg, release),
                 source_type="build-output",
                 tier=_LOCKFILE_TIER, confidence=_LOCKFILE_CONFIDENCE,
                 scope="excluded" if pkg.host_reason else "",
@@ -173,6 +171,23 @@ def _buildroot_build_components(
                 confidence=_LOCKFILE_CONFIDENCE, delivered_image=image,
             ))
     return out
+
+
+def _buildroot_purl(pkg: Any, release: str) -> str:
+    """The purl names the package, Buildroot's recipe (#545, coordination
+    07.12.2026): ``host-acl`` is acl's build for the host (package/acl/acl.mk;
+    in Buildroot's SBOM its name is ``acl``, its bom-ref ``host-acl``), so
+    ``pkg:buildroot/acl``; host and target stay apart by their scope. A purl
+    Buildroot's SBOM states stays. A purl that needs cleaning is dropped."""
+    from jochwacht_sbom.sbom.buildoutput import _purl
+    from jochwacht_sbom.sbom.classify import _purl_needs_cleaning
+
+    package = pkg.bom_ref if pkg.bom_ref.startswith("host-") else pkg.name
+    made = (f"pkg:buildroot/{package}@{pkg.version}" if pkg.version
+            else f"pkg:buildroot/{package}")       # the shared core's own (build_files.py)
+    purl = _purl("buildroot", pkg.name, pkg.version) if pkg.purl == made else pkg.purl
+    return "" if _purl_needs_cleaning(purl) else BuildRelease.qualify(purl, "buildroot", release)
+
 
 #: The words of a Yocto build whose image's packages are unknown; the CLI
 #: keys its empty-bill text on them (sicherheit-2 H2).
@@ -219,18 +234,23 @@ def _yocto_build_components(
         build = read.build
         # KDB round: the release the images' testdata states (build_release.py)
         release = BuildRelease.yocto(i.data for i in _stated_images(read.tmp_dir))
-        recipe_of = YoctoUpstream.read(read.tmp_dir)
+        recipe_of = YoctoRecipes.read(read.tmp_dir)
+        without: dict[str, int] = {}
         read_roots.append(read.tmp_dir.resolve())
         where = os.path.relpath(read.tmp_dir, path)
         warnings.extend(f"Yocto build at {Path(where).as_posix()}: {w}" for w in build.warnings)
         products.append((build.product_name, build.product_version, "yocto", ""))
         for (raw_name, raw_version), entry in zip(read.packages, build.entries, strict=True):
             name, version = clean(raw_name), clean(raw_version)
+            # the purl names the recipe (build_recipe.py); none without pkgdata
+            recipe = recipe_of.get(raw_name)
+            gap = YoctoRecipes.gap(recipe)
+            if gap:
+                without[gap] = without.get(gap, 0) + 1
             out.append(CheckComponent(
                 name=name, version=version, ecosystem="yocto",
-                local_purl=BuildRelease.qualify(_purl("yocto", name, version), "yocto",
-                                                distro=release,
-                                                upstream=clean(recipe_of.get(raw_name, ""))),
+                local_purl=("" if gap or recipe is None else BuildRelease.qualify(
+                    _purl("yocto", clean(recipe[0]), clean(recipe[1])), "yocto", release)),
                 source_type="build-output",
                 tier=_LOCKFILE_TIER, confidence=_LOCKFILE_CONFIDENCE,
                 scope="excluded" if entry.excluded else "",
@@ -243,6 +263,9 @@ def _yocto_build_components(
                 creator_origin=entry.creator.origin if entry.creator else "",
                 creator_gap=entry.creator_gap,
             ))
+        warnings.extend(f"Yocto build at {Path(where).as_posix()}: {n} of "
+                        f"{len(read.packages)} packages carry no purl: {why}"
+                        for why, n in sorted(without.items()))
         for image in build.images:
             out.append(CheckComponent(
                 name=clean(Path(image.path).name), ecosystem="yocto",
@@ -292,7 +315,13 @@ def _scan_build_output(
             sources.append(f"yocto image manifest {mf.name} ({len(found)} packages, "
                            "replaced by the build)")
             continue
-        _qualified(found, "yocto", BuildRelease.yocto_folder(mf.parent), upstream=False)
+        # without its build there is no pkgdata to name the recipe: no purl
+        # (build_recipe.py), the packages counted with that reason
+        for dep in found:
+            dep.purl = ""
+        if warnings is not None:
+            warnings.append(f"yocto image manifest {mf.name}: {len(found)} of {len(found)} "
+                            f"packages carry no purl: {NO_PKGDATA} (read without its build)")
         deps.extend(found)
         sources.append(f"yocto image manifest {mf.name} ({len(found)} packages)")
     for legal in legal_dirs:
@@ -310,17 +339,10 @@ def _scan_build_output(
             sources.append(f"buildroot legal-info manifest.csv ({len(found)} packages, "
                            "replaced by the build)")
             continue
-        _qualified(found, "buildroot", BuildRelease.buildroot_config(legal / "buildroot.config"),
-                   upstream=True)
+        release = BuildRelease.buildroot_config(legal / "buildroot.config")
+        for dep in found:
+            dep.purl = BuildRelease.qualify(dep.purl or "", "buildroot", release) or dep.purl
         deps.extend(found)
         sources.append(f"buildroot legal-info manifest.csv ({len(found)} packages)")
     return deps, sources
 
-
-def _qualified(found: list[Any], kind: str, release: str, *, upstream: bool) -> None:
-    """The release of the build as each purl's distro; a Buildroot package
-    as its own upstream. A Yocto manifest read without its build names no
-    recipe (pkgdata is the build's), so no upstream (KDB round)."""
-    for dep in found:
-        dep.purl = BuildRelease.qualify(dep.purl or "", kind, distro=release,
-                                        upstream=dep.name if upstream else "") or dep.purl

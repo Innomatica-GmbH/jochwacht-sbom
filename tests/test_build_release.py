@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from jochwacht_sbom.build_recipe import BUILD_TOOL, NO_PKGDATA, YoctoRecipes
 from jochwacht_sbom.build_release import BuildRelease
 
 #: the four keys of infra's real builds (testdata.json, measured 07.12.2026)
@@ -46,25 +47,40 @@ def test_the_buildroot_release(version: str, release: str) -> None:
     assert BuildRelease.buildroot(version) == release
 
 
-@pytest.mark.parametrize(("purl", "kind", "distro", "upstream", "qualified"), [
-    ("pkg:yocto/libz1@1.3.1", "yocto", "yocto-5.0", "zlib",
-     "pkg:yocto/libz1@1.3.1?distro=yocto-5.0&upstream=zlib"),
-    ("pkg:yocto/libz1@1.3.1", "yocto", "yocto-5.0", "",
-     "pkg:yocto/libz1@1.3.1?distro=yocto-5.0"),                     # recipe unknown
-    ("pkg:yocto/libz1@1.3.1", "yocto", "", "zlib", "pkg:yocto/libz1@1.3.1?upstream=zlib"),
-    ("pkg:buildroot/busybox@1.37.0", "buildroot", "buildroot-2025.08", "busybox",
-     "pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08&upstream=busybox"),
-    ("pkg:yocto/zlib@1.3.1", "yocto", "", "", "pkg:yocto/zlib@1.3.1"),
-    ("pkg:npm/zlib@1.0.5", "yocto", "yocto-5.0", "zlib", "pkg:npm/zlib@1.0.5"),  # not its type
-    ("pkg:yocto/zlib@1.3.1?arch=x86&type=rpm", "yocto", "yocto-5.0", "",
+@pytest.mark.parametrize(("purl", "kind", "release", "qualified"), [
+    ("pkg:yocto/zlib@1.3.1", "yocto", "yocto-5.0", "pkg:yocto/zlib@1.3.1?distro=yocto-5.0"),
+    ("pkg:buildroot/busybox@1.37.0", "buildroot", "buildroot-2025.08",
+     "pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08"),
+    ("pkg:yocto/zlib@1.3.1", "yocto", "", "pkg:yocto/zlib@1.3.1"),
+    ("pkg:npm/zlib@1.0.5", "yocto", "yocto-5.0", "pkg:npm/zlib@1.0.5"),        # not its type
+    ("pkg:yocto/zlib@1.3.1", "buildroot", "buildroot-2025.08", "pkg:yocto/zlib@1.3.1"),
+    ("pkg:yocto/zlib@1.3.1?arch=x86&type=rpm", "yocto", "yocto-5.0",
      "pkg:yocto/zlib@1.3.1?arch=x86&distro=yocto-5.0&type=rpm"),     # sorted, as the spec says
-    ("pkg:yocto/zlib@1.3.1?distro=yocto-4.0", "yocto", "yocto-5.0", "",
+    ("pkg:yocto/zlib@1.3.1?distro=yocto-4.0", "yocto", "yocto-5.0",
      "pkg:yocto/zlib@1.3.1?distro=yocto-4.0"),                        # a stated one stays
-    ("pkg:yocto/gtk%2B3@3.24?x=1#src", "yocto", "yocto-5.0", "gtk+3",
-     "pkg:yocto/gtk%2B3@3.24?distro=yocto-5.0&upstream=gtk%2B3&x=1#src"),  # encoded
+    ("pkg:yocto/zlib@1.3.1#src", "yocto", "yocto-5.0", "pkg:yocto/zlib@1.3.1?distro=yocto-5.0#src"),
 ])
-def test_qualify(purl: str, kind: str, distro: str, upstream: str, qualified: str) -> None:
-    assert BuildRelease.qualify(purl, kind, distro=distro, upstream=upstream) == qualified
+def test_qualify(purl: str, kind: str, release: str, qualified: str) -> None:
+    assert BuildRelease.qualify(purl, kind, release) == qualified
+
+
+@pytest.mark.parametrize(("recipe", "gap"), [
+    (("zlib", "1.3.1"), ""),
+    (None, NO_PKGDATA),
+    (("zlib-native", "1.3.1"), BUILD_TOOL),
+    (("nativesdk-zlib", "1.3.1"), BUILD_TOOL),
+])
+def test_which_package_gets_its_recipe_as_purl(recipe: tuple[str, str] | None,
+                                               gap: str) -> None:
+    assert YoctoRecipes.gap(recipe) == gap
+
+
+def test_the_recipe_of_a_package_from_real_pkgdata() -> None:
+    tmp = Path(__file__).parent / "fixtures" / "yocto_scarthgap4_excerpt" / "tmp"
+    recipes = YoctoRecipes.read(tmp)
+    assert recipes["libz1"] == ("zlib", "1.3.1")           # runtime/zlib: PKG:zlib libz1
+    assert recipes["libc6"] == ("glibc", "2.39+git")        # PV, not PKGV 2.39+git0+be1e…
+    assert "zlib" not in recipes and "glibc" not in recipes  # the final names count
 
 
 def test_the_buildroot_configuration_head(tmp_path: Path) -> None:

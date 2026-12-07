@@ -30,10 +30,10 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from jochwacht_sbom import __version__, properties
+from jochwacht_sbom.bill_purl import BillPurl
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.sbom import cdx_files
 from jochwacht_sbom.sbom.licenses import cyclonedx_licenses
-from jochwacht_sbom.sbom.scanner import _make_purl
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -56,24 +56,6 @@ SPEC_VERSIONS: tuple[str, ...] = ("1.6", "1.7")
 SPEC_VERSION = "1.6"
 
 
-def _purl(comp: CheckComponent) -> str:
-    """The purl of the local bill: the declared one, else the one the reader
-    found, else built the way the suite builds it (same ``_make_purl``)."""
-    if comp.purl or comp.local_purl:
-        return comp.purl or comp.local_purl
-    if not comp.name:
-        return ""
-    return _make_purl(comp.ecosystem, comp.name, comp.version)
-
-
-def _bom_ref(comp: CheckComponent) -> str:
-    """The suite's rule: purl, else name@version, else name."""
-    purl = _purl(comp)
-    if purl:
-        return purl
-    return f"{comp.name}@{comp.version}" if comp.version else comp.name
-
-
 def _components_with_refs(
     components: list[CheckComponent], *, creator_ok: bool = True,
 ) -> list[dict[str, object]]:
@@ -83,7 +65,7 @@ def _components_with_refs(
     out: list[dict[str, object]] = []
     seen: dict[str, int] = {}
     for comp in components:
-        base = _bom_ref(comp)
+        base = BillPurl.bom_ref(comp)
         n = seen.get(base, 0)
         seen[base] = n + 1
         ref = base if n == 0 else f"{base}#{n + 1}"
@@ -149,7 +131,7 @@ def _component(comp: CheckComponent) -> dict[str, object]:
     out: dict[str, object] = {"type": "library", "name": comp.name}
     if comp.version:
         out["version"] = comp.version
-    purl = _purl(comp)
+    purl = BillPurl.of(comp)
     if purl:
         out["purl"] = purl
     if comp.cpe:

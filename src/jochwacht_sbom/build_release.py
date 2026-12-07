@@ -25,7 +25,6 @@ release ``2025.08``. A development version (``2025.11-rc1``,
 
 from __future__ import annotations
 
-import json
 import re
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -51,8 +50,6 @@ _POKY_VERSION = re.compile(r"^(\d+\.\d+)(?:\.\d+)?$")
 _BUILDROOT_VERSION = re.compile(r"^(\d{4}\.\d{2})(?:\.\d+)?$")
 _BUILDROOT_HEADER = re.compile(r"^#\s*Buildroot\s+(\S+)\s+Configuration\s*$")
 _HEAD_LINES = 8               # the version stands in the first lines
-_TESTDATA_LIMIT = 16 << 20    # a real testdata.json is some 200 KB
-
 
 
 class BuildRelease:
@@ -87,22 +84,6 @@ class BuildRelease:
         return poky or series
 
     @staticmethod
-    def yocto_folder(folder: Path) -> str:
-        """``yocto-<release>`` of the testdata.json files in one image folder
-        (the folder of a manifest read without its build)."""
-        stated: list[dict[str, object]] = []
-        for testdata in sorted(folder.glob("*.testdata.json")):
-            try:
-                if testdata.is_symlink() or testdata.stat().st_size > _TESTDATA_LIMIT:
-                    continue
-                data = json.loads(testdata.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, ValueError, RecursionError):
-                continue
-            if isinstance(data, dict):
-                stated.append(data)
-        return BuildRelease.yocto(stated)
-
-    @staticmethod
     def buildroot(version: str) -> str:
         """``buildroot-<release>`` of a Buildroot version, "" for none."""
         m = _BUILDROOT_VERSION.match(version.strip())
@@ -126,18 +107,17 @@ class BuildRelease:
         return ""
 
     @staticmethod
-    def qualify(purl: str, kind: str, *, distro: str = "", upstream: str = "") -> str:
-        """*purl* with ``distro=<release>`` and ``upstream=<recipe>`` when it
-        is of the build's *kind* (``pkg:yocto/``, ``pkg:buildroot/``); an
-        empty value adds nothing, a qualifier the purl names stays."""
-        wanted = {k: v for k, v in (("distro", distro), ("upstream", upstream)) if v}
-        if not wanted or not purl.startswith(f"pkg:{kind}/"):
+    def qualify(purl: str, kind: str, release: str) -> str:
+        """*purl* with ``distro=<release>`` when it is of the build's *kind*
+        (``pkg:yocto/``, ``pkg:buildroot/``); no release adds nothing, a
+        distro the purl names stays."""
+        if not release or not purl.startswith(f"pkg:{kind}/"):
             return purl
         base, _, fragment = purl.partition("#")
         path, _, query = base.partition("?")
         pairs = [q for q in query.split("&") if q]
-        named = {q.split("=", 1)[0] for q in pairs}
-        pairs += [f"{k}={quote(v, safe='-._~')}" for k, v in wanted.items() if k not in named]
+        if "distro" not in {q.split("=", 1)[0] for q in pairs}:
+            pairs.append(f"distro={quote(release, safe='-._~')}")
         # the purl specification keeps qualifiers sorted by key
         joined = f"{path}?{'&'.join(sorted(pairs))}"
         return f"{joined}#{fragment}" if fragment else joined

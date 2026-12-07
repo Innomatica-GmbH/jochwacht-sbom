@@ -23,6 +23,11 @@ Two exceptions, both excerpts and not inventions:
   (mode, owner, mtime) and bytes are copied unchanged; the tar container
   itself is new, so its own hash differs from the build's.
 
+`tmp/pkgdata/qemux86-64/runtime/` holds the pkgdata of 7 of the build's
+recipes, among them `zlib` (added for #545: it names `PKG:zlib: libz1`, so
+the image's `libz1` is built from the recipe zlib 1.3.1); the image's other
+packages have none here, as an excerpt.
+
 sha256 of every file:
 
 ```
@@ -57,4 +62,6 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  tmp/pkgdata/qe
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  tmp/pkgdata/qemux86-64/runtime/netbase.packaged
 22f804c1bf18c4bef98d35f56e826a90e910b5732a56a1a9c62ed908a3b1d4e2  tmp/pkgdata/qemux86-64/runtime/sysvinit-inittab
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  tmp/pkgdata/qemux86-64/runtime/sysvinit-inittab.packaged
+5818a82dc0ae927f8ef162721c72cce54c4e60693c4bacf58975b6135d487d9e  tmp/pkgdata/qemux86-64/runtime/zlib
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  tmp/pkgdata/qemux86-64/runtime/zlib.packaged
 ```

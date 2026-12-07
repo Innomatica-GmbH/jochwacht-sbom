@@ -434,21 +434,25 @@ is no longer offered; with `--send` they end with a message.
   SBOM (`utils/generate-cyclonedx`) when it lies in
   `legal-info/buildroot.cdx.json`. The recipe source
   tree only says what *could* be built, so the build output is what
-  counts. The purls carry the release of the build as their `distro`, as a
-  distribution's do: `pkg:yocto/busybox@1.36.1?distro=yocto-5.0`,
-  `pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08`. Yocto's comes
+  counts. An entry is the package of your image (`libz1`); its purl names
+  the recipe it is built from and the release of the build as its
+  `distro`, as a distribution's purl does:
+  `pkg:yocto/zlib@1.3.1?distro=yocto-5.0`,
+  `pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08`. Yocto's recipe
+  and its version (`PN`, `PV`) come from the build's pkgdata
+  (`tmp/pkgdata/<machine>/runtime/`); a package pkgdata does not name, a
+  build tool (`-native`, `nativesdk-`) and an image manifest read without
+  its build get no purl, and the output counts them with the reason. A
+  Buildroot package is its own recipe; its build for the host (`host-acl`)
+  names it too (`pkg:buildroot/acl`) and is marked as not shipped. Yocto's
+  release comes
   from the image's `testdata.json`: the Poky version (`DISTRO_VERSION` of
   the distro `poky`), else oe-core's release name `LAYERSERIES_CORENAMES`
   (`scarthgap` is 5.0); a distro of your own does not state Yocto's
   release in `DISTRO_VERSION`. Buildroot's comes from the head of its
   configuration ("Buildroot 2025.08.2 Configuration": 2025.08); a
   development version (`-rc1`, `-git`) is no release. Without a stated
-  release, or with two that disagree, the purl has no `distro`. The recipe
-  a package is built from stands as `upstream`:
-  `pkg:yocto/libc6@2.39+git0+be1e627cd7?distro=yocto-5.0&upstream=glibc`,
-  Yocto's `PN` as the build's pkgdata names it (an image manifest read
-  without its build has none), a Buildroot package's own name (`host-acl`
-  is built from `acl`); without a known recipe, no `upstream`,
+  release, or with two that disagree, the purl has no `distro`,
 - **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
   without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the
