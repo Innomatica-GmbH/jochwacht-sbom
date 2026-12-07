@@ -272,7 +272,8 @@ user name is in it.
   version is replaced by every upload, for example `main`). The kind is never
   guessed; only a label taken from the git tag on the current commit is a
   `tag` without it. The commit goes along as `X-Commit`: `--commit` or
-  `JOCHWACHT_COMMIT`, else the commit of the scanned folder's `.git`.
+  `JOCHWACHT_COMMIT`, else the commit of the scanned folder's `.git` (with
+  several repositories only `--commit` or `JOCHWACHT_COMMIT`).
 - `--send` needs the release of the version you send: `--release`,
   `JOCHWACHT_RELEASE` or `JOCHWACHT_VERSION`, at most 100 characters; a longer
   one is refused, never shortened. Without them the collector takes the git tag exactly on the
@@ -349,6 +350,37 @@ user name is in it.
 
 The old `--email`, `--voucher` and `--code` belonged to the free report, which
 is no longer offered; with `--send` they end with a message.
+
+### A product from several repositories
+
+Name every repository of the product; they make one bill, and `--send` one
+version of the product:
+
+```bash
+jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --product acme-gateway             # writes ./sbom.cdx.json
+jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --dry-run                          # shows what --send uploads
+jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --send --yes --version-kind tag    # sends it
+```
+
+- `--release` (or `JOCHWACHT_RELEASE`) is the version of the product and is
+  required: without it the run ends with a sentence and writes no bill. It is
+  never taken from one of the repositories.
+- Each repository is read and reported as a run of its own, its closing lines
+  under it; a folder named twice, or one inside another, is refused.
+- The repositories are parts of the product, in `metadata.component.components`:
+  each with the git tag exactly on its current commit as its version (else
+  the commit), the properties `jochwacht:repo-tag` and
+  `jochwacht:repo-commit`, and its origin as a `vcs` reference. The origin
+  goes without user, password or query; a local path is left out. Its name is
+  the origin's repository, else the name its build or `package.json` states,
+  else `repo-<n>` — never the folder's name.
+- The components stay flat in `components`, each with `jochwacht:repo` and the
+  tag and commit of its repository. A component two repositories use stands
+  once for each. `components` holds no repository: Jochwacht sees the same
+  components as from the single bills together.
+- The bill, `.jochwacht/sent.cdx.json` and `.jochwacht/last-upload.json` are
+  written in the current directory; the commit goes along as `X-Commit` only
+  from `--commit` or `JOCHWACHT_COMMIT`.
 
 ## What it reads
 

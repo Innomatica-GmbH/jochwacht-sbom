@@ -127,6 +127,8 @@ class CheckStats(BaseModel):
     pio_extra_missing: list[str] = Field(default_factory=list, exclude=True)
     #: #491: "yarn.lock (why)" whose development packages are not told apart
     lock_unscoped: list[str] = Field(default_factory=list, exclude=True)
+    #: #606: the repositories of the product, metadata.component.components
+    repo_parts: list[dict[str, object]] = Field(default_factory=list, exclude=True)
     #: Requirement lines pip refuses (#301: ``requests==``), as
     #: ``file: line``; their component carries no version. Local only.
     requirements_incomplete: list[str] = Field(default_factory=list, exclude=True)
