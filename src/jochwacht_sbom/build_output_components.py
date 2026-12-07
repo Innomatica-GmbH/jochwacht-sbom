@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from jochwacht_sbom.build_release import BuildRelease
+from jochwacht_sbom.build_upstream import YoctoUpstream
 from jochwacht_sbom.payload import CheckComponent
 
 #: Confidence assigned to lockfile-derived components (structured parse).
@@ -148,7 +149,8 @@ def _buildroot_build_components(
             out.append(CheckComponent(
                 name=clean(pkg.name), version=clean(pkg.version), ecosystem="buildroot",
                 local_purl=("" if _purl_needs_cleaning(pkg.purl)
-                            else BuildRelease.qualify(pkg.purl, release)),
+                            else BuildRelease.qualify(pkg.purl, "buildroot", distro=release,
+                                                      upstream=clean(pkg.name))),
                 source_type="build-output",
                 tier=_LOCKFILE_TIER, confidence=_LOCKFILE_CONFIDENCE,
                 scope="excluded" if pkg.host_reason else "",
@@ -217,6 +219,7 @@ def _yocto_build_components(
         build = read.build
         # KDB round: the release the images' testdata states (build_release.py)
         release = BuildRelease.yocto(i.data for i in _stated_images(read.tmp_dir))
+        recipe_of = YoctoUpstream.read(read.tmp_dir)
         read_roots.append(read.tmp_dir.resolve())
         where = os.path.relpath(read.tmp_dir, path)
         warnings.extend(f"Yocto build at {Path(where).as_posix()}: {w}" for w in build.warnings)
@@ -225,7 +228,9 @@ def _yocto_build_components(
             name, version = clean(raw_name), clean(raw_version)
             out.append(CheckComponent(
                 name=name, version=version, ecosystem="yocto",
-                local_purl=BuildRelease.qualify(_purl("yocto", name, version), release),
+                local_purl=BuildRelease.qualify(_purl("yocto", name, version), "yocto",
+                                                distro=release,
+                                                upstream=clean(recipe_of.get(raw_name, ""))),
                 source_type="build-output",
                 tier=_LOCKFILE_TIER, confidence=_LOCKFILE_CONFIDENCE,
                 scope="excluded" if entry.excluded else "",
@@ -287,7 +292,7 @@ def _scan_build_output(
             sources.append(f"yocto image manifest {mf.name} ({len(found)} packages, "
                            "replaced by the build)")
             continue
-        _qualified(found, BuildRelease.yocto_folder(mf.parent))
+        _qualified(found, "yocto", BuildRelease.yocto_folder(mf.parent), upstream=False)
         deps.extend(found)
         sources.append(f"yocto image manifest {mf.name} ({len(found)} packages)")
     for legal in legal_dirs:
@@ -305,13 +310,17 @@ def _scan_build_output(
             sources.append(f"buildroot legal-info manifest.csv ({len(found)} packages, "
                            "replaced by the build)")
             continue
-        _qualified(found, BuildRelease.buildroot_config(legal / "buildroot.config"))
+        _qualified(found, "buildroot", BuildRelease.buildroot_config(legal / "buildroot.config"),
+                   upstream=True)
         deps.extend(found)
         sources.append(f"buildroot legal-info manifest.csv ({len(found)} packages)")
     return deps, sources
 
 
-def _qualified(found: list[Any], release: str) -> None:
-    """The release of the build as the distro of each purl (KDB round)."""
+def _qualified(found: list[Any], kind: str, release: str, *, upstream: bool) -> None:
+    """The release of the build as each purl's distro; a Buildroot package
+    as its own upstream. A Yocto manifest read without its build names no
+    recipe (pkgdata is the build's), so no upstream (KDB round)."""
     for dep in found:
-        dep.purl = BuildRelease.qualify(dep.purl or "", release) or dep.purl
+        dep.purl = BuildRelease.qualify(dep.purl or "", kind, distro=release,
+                                        upstream=dep.name if upstream else "") or dep.purl

@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import re
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -52,7 +53,6 @@ _BUILDROOT_HEADER = re.compile(r"^#\s*Buildroot\s+(\S+)\s+Configuration\s*$")
 _HEAD_LINES = 8               # the version stands in the first lines
 _TESTDATA_LIMIT = 16 << 20    # a real testdata.json is some 200 KB
 
-PROPERTY = "distro"
 
 
 class BuildRelease:
@@ -126,18 +126,18 @@ class BuildRelease:
         return ""
 
     @staticmethod
-    def qualify(purl: str, release: str) -> str:
-        """*purl* with ``distro=<release>`` when it is of the build's type
-        (``pkg:yocto/`` for a yocto release, ``pkg:buildroot/`` for a
-        buildroot one) and names no distro yet."""
-        kind = release.split("-", 1)[0]
-        if not release or not purl.startswith(f"pkg:{kind}/"):
+    def qualify(purl: str, kind: str, *, distro: str = "", upstream: str = "") -> str:
+        """*purl* with ``distro=<release>`` and ``upstream=<recipe>`` when it
+        is of the build's *kind* (``pkg:yocto/``, ``pkg:buildroot/``); an
+        empty value adds nothing, a qualifier the purl names stays."""
+        wanted = {k: v for k, v in (("distro", distro), ("upstream", upstream)) if v}
+        if not wanted or not purl.startswith(f"pkg:{kind}/"):
             return purl
         base, _, fragment = purl.partition("#")
         path, _, query = base.partition("?")
         pairs = [q for q in query.split("&") if q]
-        if any(q.split("=", 1)[0] == PROPERTY for q in pairs):
-            return purl
+        named = {q.split("=", 1)[0] for q in pairs}
+        pairs += [f"{k}={quote(v, safe='-._~')}" for k, v in wanted.items() if k not in named]
         # the purl specification keeps qualifiers sorted by key
-        joined = f"{path}?{'&'.join(sorted([*pairs, f'{PROPERTY}={release}']))}"
+        joined = f"{path}?{'&'.join(sorted(pairs))}"
         return f"{joined}#{fragment}" if fragment else joined

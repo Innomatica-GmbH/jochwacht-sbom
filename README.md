@@ -443,7 +443,12 @@ is no longer offered; with `--send` they end with a message.
   release in `DISTRO_VERSION`. Buildroot's comes from the head of its
   configuration ("Buildroot 2025.08.2 Configuration": 2025.08); a
   development version (`-rc1`, `-git`) is no release. Without a stated
-  release, or with two that disagree, the purl has no `distro`,
+  release, or with two that disagree, the purl has no `distro`. The recipe
+  a package is built from stands as `upstream`:
+  `pkg:yocto/libc6@2.39+git0+be1e627cd7?distro=yocto-5.0&upstream=glibc`,
+  Yocto's `PN` as the build's pkgdata names it (an image manifest read
+  without its build has none), a Buildroot package's own name (`host-acl`
+  is built from `acl`); without a known recipe, no `upstream`,
 - **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
   without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the
