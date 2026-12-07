@@ -181,7 +181,7 @@ def test_built_now_is_rfc3339_in_utc() -> None:
 @pytest.mark.parametrize(("product", "version", "words"), [
     ("", V, "--product"),
     ("   ", V, "--product"),
-    ("fw", UploadVersion(label="1.4.2", kind=""), "--version-kind"),
+    ("fw", UploadVersion(label="1.4.2", kind=""), "--release or --branch"),
     ("fw", UploadVersion(label="1.4.2", kind="release"), "branch or tag"),
     ("fw", UploadVersion(label="1.4.2", kind="tag", commit="not-a-sha"), "hex"),
     ("fw", UploadVersion(label="..", kind="tag"), "path step"),
@@ -235,7 +235,7 @@ def test_every_upload_code_names_status_code_and_a_sentence_never_the_key(
 @pytest.mark.parametrize(("code", "words"), [
     ("api_key_invalid", "Create a key in the portal"),
     ("not_found", "never creates a product"),
-    ("version_kind_missing", "--version-kind"),
+    ("version_kind_missing", "--branch"),
     ("version_label_missing", "--release"),
     ("file_too_large", "20 MB"),
 ])
@@ -421,8 +421,7 @@ def test_an_unknown_purpose_is_refused() -> None:
 
 # --- the command line ---------------------------------------------------------------
 
-ENV = {"JOCHWACHT_API_KEY": KEY, "JOCHWACHT_PRODUCT": "fw", "JOCHWACHT_RELEASE": "1.4.2",
-       "JOCHWACHT_VERSION_KIND": "tag"}
+ENV = {"JOCHWACHT_API_KEY": KEY, "JOCHWACHT_PRODUCT": "fw", "JOCHWACHT_RELEASE": "1.4.2"}
 
 
 def _project(tmp_path: Path) -> Path:
@@ -462,20 +461,20 @@ def test_send_without_product_fails_before_scanning(tmp_path: Path) -> None:
     assert not (proj / "sbom.cdx.json").exists()
 
 
-def test_send_with_a_release_but_no_kind_fails_before_scanning(tmp_path: Path) -> None:
+def test_send_with_release_and_branch_fails_before_scanning(tmp_path: Path) -> None:
+    """#630: both name a version; the send stops before anything is read."""
     from jochwacht_sbom.cli import main
 
     proj = _project(tmp_path)
     res = CliRunner().invoke(main, [str(proj), "--send"],
-                             env={**ENV, "JOCHWACHT_VERSION_KIND": ""})
-    assert res.exit_code == 1 and "--version-kind" in res.output
+                             env={**ENV, "JOCHWACHT_BRANCH": "develop"})
+    assert res.exit_code == 1 and "name exactly one" in " ".join(res.output.split())
     assert not (proj / "sbom.cdx.json").exists()
 
 
-def test_the_variables_of_the_portals_ci_step_are_read(
+def test_the_variables_of_a_ci_step_are_read(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """JOCHWACHT_VERSION, JOCHWACHT_VERSION_KIND and JOCHWACHT_COMMIT, as the
-    portal's CI step names them."""
+    """JOCHWACHT_BRANCH (kind branch) and JOCHWACHT_COMMIT (#630)."""
     from jochwacht_sbom import cli
 
     seen: list[tuple[str, UploadVersion]] = []
@@ -487,7 +486,7 @@ def test_the_variables_of_the_portals_ci_step_are_read(
 
     monkeypatch.setattr(Client, "upload", upload)
     env = {"JOCHWACHT_API_KEY": KEY, "JOCHWACHT_PRODUCT": PRD, "JOCHWACHT_RELEASE": "",
-           "JOCHWACHT_VERSION": "main", "JOCHWACHT_VERSION_KIND": "branch",
+           "JOCHWACHT_BRANCH": "main",
            "JOCHWACHT_COMMIT": "0123456789abcdef0123456789abcdef01234567"}
     res = CliRunner().invoke(cli.main, [str(_project(tmp_path)), "--send", "--yes"], env=env)
     assert res.exit_code == 0, res.output
@@ -563,7 +562,7 @@ def _status(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: list[str],
     monkeypatch.setattr(api, "wait_for_status", fake)
     res = CliRunner().invoke(cli.status_command, ["--project-dir", str(tmp_path), *args],
                              env={"JOCHWACHT_API_KEY": KEY, "JOCHWACHT_PURPOSE": "",
-                                  "JOCHWACHT_VERSION_KIND": "", "JOCHWACHT_PRODUCT": "",
+                                  "JOCHWACHT_RELEASE": "", "JOCHWACHT_PRODUCT": "",
                                   **(env or {})})
     return res, seen
 
@@ -588,9 +587,20 @@ def test_status_build_for_a_branch_and_purpose_overrides(
 
 def test_status_of_a_version_by_product_id_and_release(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # --release is a release (tag): its light by default for a release
     res, seen = _status(tmp_path, monkeypatch, ["--product", PRD, "--release", "1.4.2"])
     assert res.exit_code == 0
-    assert seen == [f"/v1/products/{PRD}/versions/1.4.2/light?purpose=build"]
+    assert seen == [f"/v1/products/{PRD}/versions/1.4.2/light?purpose=release"]
+
+
+def test_status_of_a_running_state_by_product_id_and_branch(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    res, seen = _status(tmp_path, monkeypatch, ["--product", PRD, "--branch", "bugfix/test123"])
+    assert res.exit_code == 0
+    assert seen == [f"/v1/products/{PRD}/versions/bugfix%2Ftest123/light?purpose=build"]
+    res, seen = _status(tmp_path, monkeypatch, ["--product", PRD, "--branch", "develop",
+                                                "--release", "1.4.2"])
+    assert res.exit_code == 2 and seen == [] and "name exactly one" in " ".join(res.output.split())
 
 
 def test_in_a_pipeline_the_saved_upload_wins_over_jochwacht_product(
@@ -599,15 +609,14 @@ def test_in_a_pipeline_the_saved_upload_wins_over_jochwacht_product(
     next step still asks the light of THIS upload, not of the version."""
     api.save_last_upload(tmp_path, BASE, result(kind="branch"))
     res, seen = _status(tmp_path, monkeypatch, [],
-                        {"JOCHWACHT_PRODUCT": PRD, "JOCHWACHT_VERSION": "main"})
+                        {"JOCHWACHT_PRODUCT": PRD, "JOCHWACHT_BRANCH": "main"})
     assert res.exit_code == 0 and seen == [HREF + "?purpose=build"]
 
 
 def test_without_a_saved_upload_jochwacht_product_asks_the_version(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     res, seen = _status(tmp_path, monkeypatch, [],
-                        {"JOCHWACHT_PRODUCT": PRD, "JOCHWACHT_RELEASE": "main",
-                         "JOCHWACHT_VERSION_KIND": "tag"})
+                        {"JOCHWACHT_PRODUCT": PRD, "JOCHWACHT_RELEASE": "main"})
     assert res.exit_code == 0
     assert seen == [f"/v1/products/{PRD}/versions/main/light?purpose=release"]
 

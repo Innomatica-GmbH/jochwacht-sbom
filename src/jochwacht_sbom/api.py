@@ -31,7 +31,6 @@ import re
 import socket
 import ssl
 import time
-import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -41,23 +40,29 @@ from pathlib import Path
 from typing import Any
 
 from jochwacht_sbom import __version__
-from jochwacht_sbom.core.exceptions import JochwachtError
+from jochwacht_sbom.send_input import (  # noqa: F401 — the names api.* has always had
+    _NAME_FORBIDDEN,
+    _PRODUCT_NAME_MAX,
+    _RELEASE_LABEL_MAX,
+    BRANCH_ENV,
+    COMMIT_ENV,
+    KINDS,
+    PRODUCT_ENV,
+    RELEASE_ENV,
+    ApiError,
+    UploadVersion,
+    _clean,
+    check_commit,
+    check_kind,
+    check_product,
+    check_release,
+)
 
 DEFAULT_API_URL = "https://api.jochwacht.dev"
 KEY_ENV = "JOCHWACHT_API_KEY"
 URL_ENV = "JOCHWACHT_API_URL"
-PRODUCT_ENV = "JOCHWACHT_PRODUCT"
-#: The label of the version sent (X-Version). JOCHWACHT_VERSION is the name the
-#: portal's CI step uses; JOCHWACHT_RELEASE the collector's older one. Both are read.
-RELEASE_ENV = "JOCHWACHT_RELEASE"
-VERSION_ENV = "JOCHWACHT_VERSION"
-#: X-Version-Kind: branch (replaced by every upload) or tag (pinned); never guessed.
-KIND_ENV = "JOCHWACHT_VERSION_KIND"
-#: X-Commit: the commit the SBOM was built from (7 to 64 hex digits).
-COMMIT_ENV = "JOCHWACHT_COMMIT"
 #: purpose of the light: build (never refused) or release (422 release_blocked).
 PURPOSE_ENV = "JOCHWACHT_PURPOSE"
-KINDS = ("branch", "tag")
 PURPOSES = ("build", "release")
 UPLOAD_PATH = "/v1/sbom-uploads"
 #: The light of a version (contract v1 ``light``): the product by its id only.
@@ -72,16 +77,6 @@ _RETRY_DEFAULT = {503: 30.0, 429: 60.0}
 #: break in a header value would make the HTTP library fail with the value in
 #: its message.
 _KEY_FORM = re.compile(r"[\x21-\x7e]+")
-#: Not allowed in a product name: control and format characters (invisible ones
-#: like U+200B or U+202E among them), line and paragraph separators, surrogates.
-_NAME_FORBIDDEN = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs"})
-#: Longest product name the API takes (X-Product, product_name_invalid).
-_PRODUCT_NAME_MAX = 200
-#: Longest label the API takes (X-Version, version_label_invalid); never shortened.
-_RELEASE_LABEL_MAX = 100
-#: The labels the service takes for no version at all (version_label_missing).
-_NO_VERSION = frozenset({"unspecified", "noassertion", "none", "unknown", "n/a", "-"})
-_COMMIT_FORM = re.compile(r"[0-9A-Fa-f]{7,64}")
 _PRODUCT_ID = re.compile(r"prd_[0-9A-Za-z]{16,26}")
 #: The light of an upload, as the service writes light_href.
 _LIGHT_HREF = re.compile(r"/v1/sbom-uploads/upl_[0-9A-Za-z]{16,26}/light")
@@ -104,10 +99,6 @@ UPLOAD_INGESTING = "upload_ingesting"
 #: Exit code of ``--send`` and ``status`` when the service accepted the upload
 #: but could not read it in (#407); the SBOM in force stays monitored.
 EXIT_INGEST_FAILED = 3
-
-
-class ApiError(JochwachtError):
-    """The send or the status call failed; the message never holds the key."""
 
 
 def api_base(value: str | None) -> str:
@@ -140,74 +131,6 @@ def api_key(environ: Mapping[str, str] | None = None) -> str:
     return key
 
 
-def check_product(product: str) -> str:
-    """The product's name as it stands in the portal, or its id ``prd_…``, without
-    blanks at the edges. It goes into the X-Product header as UTF-8 bytes, so a line
-    break, a control or an invisible character is refused before any request."""
-    name = product.strip(" \t")     # blanks only: a trailing line break is refused
-    if any(unicodedata.category(c) in _NAME_FORBIDDEN for c in name):
-        msg = ("The product name holds a line break, a control or an invisible character; "
-               "copy the name from the portal again.")
-        raise ApiError(msg)
-    if len(name) > _PRODUCT_NAME_MAX:
-        msg = (f"The product name is longer than {_PRODUCT_NAME_MAX} characters; "
-               "copy the name from the portal again.")
-        raise ApiError(msg)
-    return name
-
-
-def check_release(label: str) -> str:
-    """The label of the version without blanks at the edges, "" when none. It
-    goes into the X-Version header as UTF-8 bytes; a line break, a control or an
-    invisible character, more than 100 characters, or a path step ("." or "..")
-    is refused before any request: the service would refuse it
-    (version_label_invalid), and a label is never shortened."""
-    name = label.strip(" \t")
-    if any(unicodedata.category(c) in _NAME_FORBIDDEN for c in name):
-        msg = ("The release label holds a line break, a control or an invisible "
-               "character; write it again in --release or " + RELEASE_ENV + ".")
-        raise ApiError(msg)
-    if len(name) > _RELEASE_LABEL_MAX:
-        msg = (f"The release label is longer than {_RELEASE_LABEL_MAX} characters "
-               f"({len(name)}); it is never shortened. Choose a shorter one in --release "
-               f"or {RELEASE_ENV}.")
-        raise ApiError(msg)
-    if name in (".", ".."):
-        msg = f"The release label {name!r} is a path step; choose another in --release."
-        raise ApiError(msg)
-    if name.casefold() in _NO_VERSION:
-        msg = (f"The release label {name!r} says that no version is known; name the "
-               f"version in --release or {RELEASE_ENV}.")
-        raise ApiError(msg)
-    return name
-
-
-def check_kind(kind: str) -> str:
-    """branch or tag, "" when none named. Never guessed: the service refuses an
-    upload without it (version_kind_missing)."""
-    name = kind.strip().lower()
-    if name and name not in KINDS:
-        msg = (f"The version kind must be branch or tag (got {_clean(kind)[:20]!r}); "
-               f"name it with --version-kind or {KIND_ENV}.")
-        raise ApiError(msg)
-    return name
-
-
-def check_commit(commit: str) -> str:
-    """The commit hash (7 to 64 hex digits), "" when none."""
-    name = commit.strip()
-    if name and not _COMMIT_FORM.fullmatch(name):
-        msg = (f"{COMMIT_ENV} / --commit must be a commit hash of 7 to 64 hex digits; "
-               "nothing was sent.")
-        raise ApiError(msg)
-    return name.lower()
-
-
-def _clean(text: object) -> str:
-    """A server text for the terminal: control and invisible characters removed."""
-    return "".join(c for c in str(text) if unicodedata.category(c) not in _NAME_FORBIDDEN)
-
-
 #: Our sentence per code of the upload (errors.yaml); every other code keeps
 #: the service's fixed title.
 _UPLOAD_SENTENCES = {
@@ -224,15 +147,16 @@ _UPLOAD_SENTENCES = {
     "product_missing": f"The product is not named. Name it with --product or {PRODUCT_ENV}.",
     "product_name_invalid": (f"The product name is longer than {_PRODUCT_NAME_MAX} characters "
                              "or holds a control character. Copy it from the portal again."),
-    "version_label_missing": (f"The release of this version is not named. Name it with "
-                              f"--release (for example 1.4.2) or {RELEASE_ENV}."),
-    "version_label_invalid": (f"The release label is not valid (empty, longer than "
+    "version_label_missing": ("The version is not named. Name it with --release (for "
+                              "example 3.3.3) or --branch (for example develop)."),
+    "version_label_invalid": (f"The version label is not valid (empty, longer than "
                               f"{_RELEASE_LABEL_MAX} characters, a path step or a control "
-                              f"character). Choose another in --release."),
-    "version_kind_missing": (f"The kind of the version is not named. Name it with "
-                             f"--version-kind branch|tag or {KIND_ENV}."),
-    "version_kind_conflict": ("This version exists with the other kind (branch or tag). "
-                              "Use the kind it has, or another label."),
+                              f"character). Choose another in --release or --branch."),
+    "version_kind_missing": ("The kind of the version is not named. Name the version "
+                             "with --release (a release) or --branch (a running state)."),
+    "version_kind_conflict": ("This version exists with the other kind: a release "
+                              "(--release) and a running state (--branch) cannot share a "
+                              "label. Use the option it has, or another label."),
     "version_withdrawn": "This version is withdrawn. Restore it in the portal first.",
     "product_archived": "This product is archived. Take it up again in the portal first.",
     "sbom_correction_pending": ("The SBOM changes a release in the field and waits for a "
@@ -321,16 +245,6 @@ def _unreachable(base: str, exc: BaseException, key: str) -> ApiError:
 
 
 @dataclass(frozen=True)
-class UploadVersion:
-    """What the upload says about the version (headers of ``uploadSbom``)."""
-
-    label: str
-    kind: str
-    commit: str = ""
-    built_at: str = ""
-
-
-@dataclass(frozen=True)
 class StatusResult:
     exit_code: int
     line: str
@@ -370,8 +284,8 @@ class Client:
         label = check_release(version.label)
         kind = check_kind(version.kind)
         if not kind:
-            raise ApiError(f"The version kind is not named: --version-kind branch|tag or "
-                           f"{KIND_ENV}. Nothing was sent.")
+            raise ApiError("The version kind is not named: name the version with --release "
+                           "or --branch. Nothing was sent.")
         if len(sbom) > MAX_SBOM_BYTES:
             raise ApiError(f"The SBOM is {len(sbom)} bytes; the service takes at most 20 MB. "
                            "Nothing was sent.")

@@ -40,6 +40,7 @@ from jochwacht_sbom.sbom_out import (
     upload_bytes,
     write_cyclonedx,
 )
+from jochwacht_sbom.send_input import SendVersion
 
 if TYPE_CHECKING:
     from jochwacht_sbom.payload import CheckComponent
@@ -79,23 +80,19 @@ _stdout = SafeConsole(soft_wrap=True)
 )
 @click.option(
     "--release",
-    default=lambda: os.environ.get(api.RELEASE_ENV, "") or os.environ.get(api.VERSION_ENV, ""),
-    show_default="JOCHWACHT_RELEASE or JOCHWACHT_VERSION",
-    help="The release of the product version you send (for example 1.4.2), at most "
-    "100 characters. A new label is a new release with a full check, the same label "
-    "replaces its previous version. In CI name it here (for example your tag). "
-    "Without it the label comes from the git tag on the current commit or the "
-    "product version a build states, else nothing is sent; that derivation is meant "
-    "for work on your own machine, because it comes from the scanned content.",
+    default=lambda: os.environ.get(api.RELEASE_ENV, ""),
+    show_default="JOCHWACHT_RELEASE",
+    help="The release you send, a fixed version (for example 3.3.3), at most 100 "
+    "characters. A new release is checked in full; sending the same release again "
+    "replaces it. --send needs exactly one of --release and --branch.",
 )
 @click.option(
-    "--version-kind",
-    "version_kind",
-    default=lambda: os.environ.get(api.KIND_ENV, ""),
-    show_default="JOCHWACHT_VERSION_KIND",
-    help="branch (the version is replaced by every upload, e.g. main) or tag (a "
-    "release, pinned). Needed for --send; never guessed. Only a label taken from "
-    "the git tag on the current commit is a tag without it.",
+    "--branch",
+    default=lambda: os.environ.get(api.BRANCH_ENV, ""),
+    show_default="JOCHWACHT_BRANCH",
+    help="The running state you send, by its branch (for example develop or "
+    "bugfix/test123), at most 100 characters; every upload replaces it. --send "
+    "needs exactly one of --release and --branch.",
 )
 @click.option(
     "--commit",
@@ -210,7 +207,7 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     send: bool,
     product: str,
     release: str,
-    version_kind: str,
+    branch: str,
     commit: str,
     never_send: bool,
     assume_yes: bool,
@@ -247,7 +244,7 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
             send=send,
             product=product,
             release=release,
-            version_kind=version_kind,
+            branch=branch,
             commit=commit,
             never_send=never_send,
             assume_yes=assume_yes,
@@ -370,7 +367,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     send: bool = False,
     product: str = "",
     release: str = "",
-    version_kind: str = "",
+    branch: str = "",
     commit: str = "",
     never_send: bool = False,
     assume_yes: bool = False,
@@ -405,9 +402,11 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         )
         sys.exit(1)
     uploading = send and not dry_run and output is None
-    # A stated label is checked before anything is read or written: a bad one
-    # would only be refused by the server (contract of 27).
-    label = api.check_release(release)
+    # The version is checked before anything is read or written (Ivan,
+    # 07.12.2026): --send names exactly one of --release and --branch, and a
+    # dry run of --send shows what that send would be (send_input.py).
+    label, kind = (SendVersion.for_send(release, branch) if send
+                   else SendVersion.named(release, branch))
     if uploading:
         gone = [flag for flag, value in (("--email", contact_email), ("--voucher", voucher),
                                          ("--code", code), ("--url", url))
@@ -423,7 +422,6 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     # --send is a promise to transmit: check its preconditions BEFORE scanning,
     # so the customer is not told "error" only after the work is done.
     api_base = api_key = ""
-    kind = api.check_kind(version_kind)
     commit = api.check_commit(commit)
     product = api.check_product(product)  # the same name in --dry-run and --send
     if uploading:
@@ -434,12 +432,6 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
                 f"[red]Error:[/red] --send needs the product: --product or {api.PRODUCT_ENV} "
                 f"(its id prd_… or its name as in the portal). Nothing was sent.",
                 soft_wrap=True)
-            sys.exit(1)
-        if label and not kind:
-            console.print(
-                f"[red]Error:[/red] --send needs the kind of the version: --version-kind "
-                f"tag (a release, pinned) or branch (replaced by every upload), or "
-                f"{api.KIND_ENV}. Nothing was sent.", soft_wrap=True)
             sys.exit(1)
 
     console.print(
@@ -476,33 +468,17 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         target_envs=target_envs,
     )
     if not label:
-        # Without --release: what is proven, never a guess (coordination,
-        # 13.11.2026): the one git tag on HEAD, else the product version the
-        # build states when it is not a tool default. Without one the upload
-        # is certain to be refused (release_label_missing): refused here,
-        # before the copy is written.
-        from jochwacht_sbom.release_label import GIT_TAG_SOURCE, derive
+        # Without --release/--branch, and so without --send (Ivan, 07.12.2026):
+        # the version the content states (the one git tag on HEAD, else the
+        # product version of a build) is shown and labels the local bill; it
+        # is never the version of an upload.
+        from jochwacht_sbom.release_label import derive
 
-        derived, source, why = derive(path, stats)
+        derived, source, _why = derive(path, stats)
         if derived:
             label = api.check_release(derived)
-            console.print(f"Release label {fg(label)} from {source}.", soft_wrap=True)
-            if not kind and source == GIT_TAG_SOURCE:
-                kind = "tag"  # proven: the commit carries exactly this tag
-            elif uploading and not kind:
-                console.print(
-                    f"[red]Error:[/red] --send needs the kind of the version: --version-kind "
-                    f"tag (a release, pinned) or branch (replaced by every upload), or "
-                    f"{api.KIND_ENV}. Nothing was sent.", soft_wrap=True)
-                sys.exit(1)
-        elif uploading:
-            console.print(
-                f"[red]Error:[/red] --send needs the release of this version: name it with "
-                f"--release (for example 1.4.2) or {api.RELEASE_ENV}, or tag the current "
-                f"commit. Looked for: {fg(why)}. Nothing was sent.",
-                soft_wrap=True,
-            )
-            sys.exit(1)
+            console.print(f"Found version {fg(label)} in {source}; it labels this bill. "
+                          f"--send needs --release or --branch.", soft_wrap=True)
     nicht_geliefert = [c for c in components if c.scope == "excluded"
                        and _marker_reason(c.scope_reason)]
     if nicht_geliefert:
@@ -1226,7 +1202,8 @@ def _print_upload_answer(answer: dict[str, object], kept: Path | None,
 @click.option("--purpose", type=click.Choice(api.PURPOSES), default=None,
               help="build: the light never refuses (exit 0 with the light as a "
               "warning). release: exit 1 when the version must not be released. "
-              "Default: JOCHWACHT_PURPOSE, else release for a tag and build for a branch.")
+              "Default: JOCHWACHT_PURPOSE, else release for a release (--release) and "
+              "build for a branch (--branch).")
 @click.option("--preliminary", is_flag=True, hidden=True,
               help="Gone: the light counts only reviewed findings (ends with a message).")
 @click.option("--status-href", default="",
@@ -1235,16 +1212,18 @@ def _print_upload_answer(answer: dict[str, object], kept: Path | None,
 @click.option("--product", default=lambda: os.environ.get(api.PRODUCT_ENV, ""),
               show_default="JOCHWACHT_PRODUCT",
               help="Without a saved upload: the product's id prd_…, together with "
-              "--release, asks the light of that version.")
-@click.option("--release", default=lambda: (os.environ.get(api.RELEASE_ENV, "")
-                                            or os.environ.get(api.VERSION_ENV, "")),
-              show_default="JOCHWACHT_RELEASE or JOCHWACHT_VERSION",
-              help="Without a saved upload: the label of the version, with --product.")
+              "--release or --branch, asks the light of that version.")
+@click.option("--release", default=lambda: os.environ.get(api.RELEASE_ENV, ""),
+              show_default="JOCHWACHT_RELEASE",
+              help="Without a saved upload: the release, with --product.")
+@click.option("--branch", default=lambda: os.environ.get(api.BRANCH_ENV, ""),
+              show_default="JOCHWACHT_BRANCH",
+              help="Without a saved upload: the running state (branch), with --product.")
 @click.option("--project-dir", type=click.Path(file_okay=False, path_type=Path),
               default=Path("."), show_default=True,
               help="Where .jochwacht/last-upload.json lies (the directory --send ran in).")
 def status_command(wait: int, purpose: str | None, preliminary: bool, status_href: str,
-                   product: str, release: str, project_dir: Path) -> None:
+                   product: str, release: str, branch: str, project_dir: Path) -> None:
     """The light of the version you sent, for a pipeline.
 
     Exit 0: the light (green, yellow, orange or red; with purpose build it
@@ -1262,7 +1241,7 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
                    "match under review keeps it at least yellow.")
             raise api.ApiError(msg)
         href: str | None = status_href or None
-        kind = ""
+        kind = label = ""
         components = 0   # of the saved upload, for the progress line
         upload: dict[str, object] | None = None   # saved answer under #407
         # The address comes only from JOCHWACHT_API_URL or the default — never
@@ -1297,10 +1276,11 @@ def status_command(wait: int, purpose: str | None, preliminary: bool, status_hre
                        f"with this version of jochwacht-sbom.")
                 raise api.ApiError(msg)
         else:
-            kind = api.check_kind(os.environ.get(api.KIND_ENV, ""))
+            # --release (tag) or --branch (branch), never both (send_input.py)
+            label, kind = SendVersion.named(release, branch)
         chosen = (purpose or os.environ.get(api.PURPOSE_ENV, "").strip().lower()
                   or ("release" if kind == "tag" else "build"))
-        path = api.status_path(href, product=product if by_version else "", label=release,
+        path = api.status_path(href, product=product if by_version else "", label=label,
                                purpose=chosen, base=base)
         client = api.Client(base, api.api_key())
         say = lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True)  # noqa: E731

@@ -228,18 +228,52 @@ feature <name>".
 
 With a subscription, `--send` sends the SBOM written here to Jochwacht
 (`POST /v1/sbom-uploads` of the REST API v1), and `jochwacht-sbom status`
-reads the light of that upload — for example as two steps of a CI pipeline:
+reads the light of that upload.
+
+`--send` always needs the version you send, named by exactly one of:
+
+- `--release <version>`: a release, a fixed version (for example `3.3.3`).
+  A new release is checked in full; sending the same release again replaces
+  its SBOM.
+- `--branch <name>`: a running state by its branch (for example `develop` or
+  `bugfix/test123`). Every upload of that branch replaces the one before.
+
+Both at once, or neither, stops the run before anything is read: nothing is
+sent. The version is never taken from what is scanned, not even from a git
+tag on the commit.
+
+By hand, a release:
 
 ```bash
-export JOCHWACHT_API_KEY=…            # from a secret of your pipeline, never on the command line
+export JOCHWACHT_API_KEY=…            # create the key in the portal; never on the command line
 export JOCHWACHT_PRODUCT=prd_…        # your product in the portal (its id or its name)
-jochwacht-sbom . --send --yes --release 1.4.2 --version-kind tag   # writes sbom.cdx.json and sends it
-jochwacht-sbom status --wait 600      # 0 the light, 1 a tag that must not be released, 2 error, 3 not read in
+jochwacht-sbom . --send --release 3.3.3      # shows what goes up and asks
 ```
 
-The variables of the portal's CI step work as they are: `JOCHWACHT_VERSION`
-(the label), `JOCHWACHT_VERSION_KIND`, `JOCHWACHT_COMMIT` and
-`JOCHWACHT_PURPOSE`.
+By hand, the state of `develop`:
+
+```bash
+jochwacht-sbom . --send --branch develop
+```
+
+In CI, the pipeline names the version in `JOCHWACHT_RELEASE` or
+`JOCHWACHT_BRANCH`. A tagged commit runs two pipelines, and they are two
+versions: the tag pipeline sends the release, the branch pipeline the state
+of its branch. In GitLab CI, for example:
+
+```bash
+# the key and the product come from the pipeline's secrets and variables
+if [ -n "$CI_COMMIT_TAG" ]; then
+  export JOCHWACHT_RELEASE="$CI_COMMIT_TAG"           # tag pipeline: v3.3.3
+else
+  export JOCHWACHT_BRANCH="$CI_COMMIT_BRANCH"         # branch pipeline: main, develop, …
+fi
+jochwacht-sbom . --send --yes          # writes sbom.cdx.json and sends it
+jochwacht-sbom status --wait 600       # 0 the light, 1 a release that must not be released, 2 error, 3 not read in
+```
+
+In GitHub Actions the same with `github.ref_type` (`tag` or `branch`) and
+`github.ref_name`. `JOCHWACHT_COMMIT` and `JOCHWACHT_PURPOSE` are read too.
 
 Without `--yes`, `--send` shows what goes up and asks. Without a terminal
 there is nobody to ask: nothing is sent, and the run ends with exit 2. In CI,
@@ -267,23 +301,21 @@ user name is in it.
 - `--send` needs the product: `--product` or `JOCHWACHT_PRODUCT`, its id
   `prd_…` or its name as in the portal. The product must exist in the portal;
   the upload never creates one (an unknown product is `404 not_found`).
-- `--send` needs the kind of the version: `--version-kind` or
-  `JOCHWACHT_VERSION_KIND`, `tag` for a release (pinned) or `branch` (the
-  version is replaced by every upload, for example `main`). The kind is never
-  guessed; only a label taken from the git tag on the current commit is a
-  `tag` without it. The commit goes along as `X-Commit`: `--commit` or
-  `JOCHWACHT_COMMIT`, else the commit of the scanned folder's `.git`.
-- `--send` needs the release of the version you send: `--release`,
-  `JOCHWACHT_RELEASE` or `JOCHWACHT_VERSION`, at most 100 characters; a longer
-  one is refused, never shortened. Without them the collector takes the git tag exactly on the
-  current commit (several tags there: you name one), else the product version
-  a Buildroot or Yocto build states, when it is yours and not the tool's
-  default (Buildroot's own version, Yocto's PV "1.0"). The output names where
-  the label came from; without any, nothing is sent. The label is the version
-  in the upload; the local bill keeps the version the build states and
-  carries a differing label beside it. A new label is a new version; the same
-  label of a branch is replaced by every upload; a tag in the field that gets
-  other content waits until a person confirms it in the portal (the run
+- `--send` needs exactly one of `--release` (`JOCHWACHT_RELEASE`) and
+  `--branch` (`JOCHWACHT_BRANCH`), at most 100 characters; a longer one is
+  refused, never shortened. The upload names the version and its kind: a
+  release is a `tag`, a branch a `branch` (the API's `X-Version-Kind`). The
+  commit goes along as `X-Commit`: `--commit` or `JOCHWACHT_COMMIT`, else the
+  commit of the scanned folder's `.git`.
+- Without `--send`, the run shows the version the scanned content states, when
+  there is one: the one git tag exactly on the current commit, else the product
+  version a Buildroot or Yocto build states when it is yours and not the tool's
+  default (Buildroot's own version, Yocto's PV "1.0"). It labels the local bill
+  and is never the version of a send. With `--release` or `--branch` the local
+  bill keeps the version the build states and carries the named one beside it;
+  the upload carries the named one as the version. A new release is a new
+  version; a branch is replaced by every upload; a release in the field that
+  gets other content waits until a person confirms it in the portal (the run
   names the page and ends with exit 1). Over your package's
   uploads per product and day the SBOM counts all the same, and its TR-03183
   check waits; the output says so.
@@ -303,11 +335,6 @@ user name is in it.
   state arrives, an enrichment of other bytes no longer counts, not even for an
   older build. A file sent again that was in force earlier is a new file state
   and in force again, and so is the enrichment made from it.
-- In CI, name the release with `--release` in the pipeline (for example your
-  tag). The derived label is meant for work on your own machine: it comes from
-  the scanned content, so a folder you do not control (a pull request from a
-  fork, an unpacked archive) would choose it, and the same label replaces the
-  previous version of that release.
 - The service takes an SBOM of up to 20 MB and 10 000 components. A file over
   20 MB is not sent; more components are refused by the service (`422
   sbom_too_many_components`).
@@ -328,7 +355,8 @@ user name is in it.
   key). It names the light of THIS upload (`light_href`), so two pipelines on
   one branch never read each other's light. `status` must run in the same
   directory, or get `--status-href`; without a saved answer, `--product prd_…`
-  with `--release` asks the light of that version.
+  with `--release` or `--branch` asks the light of that version (by default
+  for a release whether it may be released, for a branch the build light).
 - `status` first asks the state of the saved upload until it is read in
   and prints its result on stderr, then the light. It prints the ready line
   of the light and asks again while the upload is still read in (`503
