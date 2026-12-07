@@ -430,9 +430,20 @@ is no longer offered; with `--send` they end with a message.
   `jochwacht:git-commit`,
 - **Yocto and Buildroot BUILD OUTPUT**: run the tool in your build
   directory — it reads `deploy/images/**/*.manifest` (what is actually
-  in your image) resp. `legal-info/manifest.csv`. The recipe source
+  in your image) resp. `legal-info/manifest.csv`, and Buildroot's own
+  SBOM (`utils/generate-cyclonedx`) when it lies in
+  `legal-info/buildroot.cdx.json`. The recipe source
   tree only says what *could* be built, so the build output is what
-  counts,
+  counts. The purls carry the release of the build as their `distro`, as a
+  distribution's do: `pkg:yocto/busybox@1.36.1?distro=yocto-5.0`,
+  `pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08`. Yocto's comes
+  from the image's `testdata.json`: the Poky version (`DISTRO_VERSION` of
+  the distro `poky`), else oe-core's release name `LAYERSERIES_CORENAMES`
+  (`scarthgap` is 5.0); a distro of your own does not state Yocto's
+  release in `DISTRO_VERSION`. Buildroot's comes from the head of its
+  configuration ("Buildroot 2025.08.2 Configuration": 2025.08); a
+  development version (`-rc1`, `-git`) is no release. Without a stated
+  release, or with two that disagree, the purl has no `distro`,
 - **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
   without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the
