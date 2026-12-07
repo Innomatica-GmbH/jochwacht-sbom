@@ -147,7 +147,9 @@ bill", with the file and the reason; the run never calls an empty result
 folder `requirements/` is read; `-r FILE` is followed as pip does, inside
 the scanned folder. A file named as development material (`dev.txt`,
 `requirements-test.txt`, `requirements_test_pre_commit.txt`) gives excluded
-components when a production one stands beside it. The run names every
+components when production stands beside it: a requirements file not named
+so, or the dependencies `pyproject.toml` (`[project].dependencies`, Poetry),
+`setup.cfg` or `setup.py` (`install_requires`) state. The run names every
 requirements file it read with its number ("requirements_all.txt (1196)");
 a line in `.jochwachtignore` leaves one out. A constraints file
 (`requirements-constraints.txt`, or a file only a `-c` names) pins
