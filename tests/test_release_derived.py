@@ -1,11 +1,11 @@
-"""The release label without --release (coordination, 13.11.2026).
+"""The version the content states is a hint, never the version of a send.
 
-Order: --release / JOCHWACHT_RELEASE; else the one git tag exactly on HEAD;
-else the product version the one build states when it is not a tool
-default; else the clear refusal. The source is named in the output. A tool
-default (Buildroot's own version, Yocto's PV "1.0") would give every new
-firmware the same label, and the same label replaces the previous version
-of that release (contract of 27); it is never taken.
+#630 (Ivan, 07.12.2026): --send needs exactly one of --release and --branch;
+nothing is derived for an upload, not even the one git tag on HEAD. Without
+--send the version the content states (the one git tag on HEAD, else the
+product version of a build when it is not a tool default) is shown and
+labels the local bill (release_label.py, coordination 13.11.2026). A tool
+default (Buildroot's own version, Yocto's PV "1.0") is never taken.
 """
 
 from __future__ import annotations
@@ -66,8 +66,7 @@ def _buildroot(tmp_path: Path, product_version: str) -> Path:
     return root
 
 
-def _send(proj: Path, monkeypatch: Any, *args: str,
-          kind: str | None = "tag") -> tuple[Any, list[dict[str, Any]]]:
+def _send(proj: Path, monkeypatch: Any, *args: str) -> tuple[Any, list[dict[str, Any]]]:
     calls: list[dict[str, Any]] = []
 
     def upload(self: Any, sbom: bytes, *, product: str,
@@ -79,10 +78,6 @@ def _send(proj: Path, monkeypatch: Any, *args: str,
     monkeypatch.setattr(api.Client, "upload", upload)
     monkeypatch.setenv("JOCHWACHT_API_KEY", KEY)
     monkeypatch.delenv(api.RELEASE_ENV, raising=False)
-    if kind is None:
-        monkeypatch.delenv(api.KIND_ENV, raising=False)
-    else:
-        monkeypatch.setenv(api.KIND_ENV, kind)
     res = CliRunner().invoke(main, [str(proj), "--send", "--yes", *args])
     return res, calls
 
@@ -91,99 +86,91 @@ def _out(res: Any) -> str:
     return " ".join(res.output.split())
 
 
+def _look(proj: Path, monkeypatch: Any) -> tuple[Any, dict[str, Any]]:
+    """A run without --send: the output and the local bill's product."""
+    monkeypatch.delenv(api.RELEASE_ENV, raising=False)
+    res = CliRunner().invoke(main, [str(proj)])
+    bill = json.loads((proj / "sbom.cdx.json").read_text(encoding="utf-8"))
+    return res, bill["metadata"]["component"]
+
+
 @needs_git
-def test_the_tag_on_head_is_the_release(tmp_path: Path, monkeypatch: Any) -> None:
+def test_the_tag_on_head_is_never_the_version_of_a_send(tmp_path: Path,
+                                                        monkeypatch: Any) -> None:
     proj = _python(tmp_path)
     _tagged(proj, "v1.4.2")
-    res, calls = _send(proj, monkeypatch, kind=None)
-    assert res.exit_code == 0, res.output
-    assert [c["release"] for c in calls] == ["v1.4.2"]
-    # the one tag on HEAD is a tag by proof (X-Version-Kind), never a guess
-    assert [c["kind"] for c in calls] == ["tag"]
-    head = subprocess.run(["git", "-C", str(proj), "rev-parse", "HEAD"], check=True, env=ENV,
-                          capture_output=True, text=True).stdout.strip()
-    assert [c["commit"] for c in calls] == [head]   # X-Commit from the scanned .git
-    assert "Release label v1.4.2 from the git tag on the current commit" in _out(res)
-
-
-@needs_git
-def test_a_branch_named_in_the_environment_wins_over_the_tag_kind(
-    tmp_path: Path, monkeypatch: Any,
-) -> None:
-    proj = _python(tmp_path)
-    _tagged(proj, "v1.4.2")
-    res, calls = _send(proj, monkeypatch, kind="branch")
-    assert res.exit_code == 0, res.output
-    assert [c["kind"] for c in calls] == ["branch"]
-
-
-def test_a_build_version_without_a_kind_is_refused_before_sending(
-    tmp_path: Path, monkeypatch: Any,
-) -> None:
-    """A version the build states says nothing about branch or tag: the kind
-    is never guessed."""
-    res, calls = _send(_buildroot(tmp_path, "3.2.0"), monkeypatch, kind=None)
-    assert res.exit_code == 1 and calls == []
-    assert "--version-kind" in _out(res) and "Nothing was sent" in _out(res)
-
-
-@needs_git
-def test_several_tags_on_head_are_named_and_refused(tmp_path: Path, monkeypatch: Any) -> None:
-    proj = _python(tmp_path)
-    _tagged(proj, "v1.0", "stable")
     res, calls = _send(proj, monkeypatch)
     assert res.exit_code == 1 and calls == []
-    assert "stable, v1.0" in _out(res) and "--release" in _out(res)
+    assert "--release" in _out(res) and "--branch" in _out(res)
+    assert "Nothing was sent" in _out(res)
+    assert not (proj / "sbom.cdx.json").exists()     # refused before scanning
 
 
 @needs_git
-def test_release_wins_over_the_tag(tmp_path: Path, monkeypatch: Any) -> None:
+def test_without_send_the_tag_on_head_is_a_hint_and_labels_the_bill(
+    tmp_path: Path, monkeypatch: Any,
+) -> None:
     proj = _python(tmp_path)
     _tagged(proj, "v1.4.2")
-    res, calls = _send(proj, monkeypatch, "--release", "2026.11")
-    assert [c["release"] for c in calls] == ["2026.11"]
-    assert "from the git tag" not in _out(res)
+    res, product = _look(proj, monkeypatch)
+    assert res.exit_code == 0, res.output
+    assert ("Found version v1.4.2 in the git tag on the current commit; it labels this "
+            "bill. --send needs --release or --branch.") in _out(res)
+    assert product["version"] == "v1.4.2"     # a project without its own version
 
 
 @needs_git
+def test_the_commit_still_comes_from_the_scanned_git(tmp_path: Path, monkeypatch: Any) -> None:
+    proj = _python(tmp_path)
+    _tagged(proj, "v1.4.2")
+    res, calls = _send(proj, monkeypatch, "--release", "v1.4.2")
+    assert res.exit_code == 0, res.output
+    head = subprocess.run(["git", "-C", str(proj), "rev-parse", "HEAD"], check=True, env=ENV,
+                          capture_output=True, text=True).stdout.strip()
+    assert [(c["release"], c["kind"], c["commit"]) for c in calls] == [("v1.4.2", "tag", head)]
+    assert "Found version" not in _out(res)
+
+
+@needs_git
+def test_several_tags_on_head_do_not_matter_with_release(tmp_path: Path,
+                                                         monkeypatch: Any) -> None:
+    proj = _python(tmp_path)
+    _tagged(proj, "v1.0", "stable")
+    res, calls = _send(proj, monkeypatch, "--release", "1.0")
+    assert res.exit_code == 0, res.output
+    assert [(c["release"], c["kind"]) for c in calls] == [("1.0", "tag")]
+
+
+def test_the_customers_buildroot_version_is_a_hint_only(tmp_path: Path,
+                                                        monkeypatch: Any) -> None:
+    root = _buildroot(tmp_path, "3.2.0")
+    res, calls = _send(root, monkeypatch)
+    assert res.exit_code == 1 and calls == []
+    res, product = _look(root, monkeypatch)
+    assert "Found version 3.2.0 in the Buildroot build" in _out(res)
+
+
+def test_buildroots_own_version_is_never_taken(tmp_path: Path, monkeypatch: Any) -> None:
+    res, product = _look(_buildroot(tmp_path, "2025.08.2"), monkeypatch)
+    assert res.exit_code == 0, res.output
+    assert "Found version" not in _out(res)
+    assert not any(p["name"] == "jochwacht:release-label" for p in product.get("properties", []))
+
+
+def test_yoctos_default_pv_is_never_taken(tmp_path: Path, monkeypatch: Any) -> None:
+    proj = tmp_path / "y"
+    shutil.copytree(EXCERPT, proj / "build", symlinks=True)
+    res, _product = _look(proj, monkeypatch)
+    assert res.exit_code == 0, res.output
+    assert "Found version" not in _out(res)
+
+
 def test_a_tag_over_100_characters_is_refused_never_shortened(
     tmp_path: Path, monkeypatch: Any,
 ) -> None:
-    proj = _python(tmp_path)
-    _tagged(proj, "v" * 101)
-    res, calls = _send(proj, monkeypatch)
+    res, calls = _send(_python(tmp_path), monkeypatch, "--release", "v" * 101)
     assert res.exit_code == 1 and calls == []
     assert "100" in _out(res)
-
-
-def test_the_customers_buildroot_version_is_the_release(tmp_path: Path, monkeypatch: Any) -> None:
-    res, calls = _send(_buildroot(tmp_path, "3.2.0"), monkeypatch)
-    assert res.exit_code == 0, res.output
-    assert [c["release"] for c in calls] == ["3.2.0"]
-    assert "Release label 3.2.0 from the Buildroot build" in _out(res)
-
-
-def test_buildroots_own_version_is_never_the_release(tmp_path: Path, monkeypatch: Any) -> None:
-    res, calls = _send(_buildroot(tmp_path, "2025.08.2"), monkeypatch)
-    assert res.exit_code == 1 and calls == []
-    assert "Buildroot's own version 2025.08.2" in _out(res)
-
-
-def test_yoctos_default_pv_is_never_the_release(tmp_path: Path, monkeypatch: Any) -> None:
-    proj = tmp_path / "y"
-    shutil.copytree(EXCERPT, proj / "build", symlinks=True)
-    res, calls = _send(proj, monkeypatch)
-    assert res.exit_code == 1 and calls == []
-    assert 'PV "1.0"' in _out(res)
-
-
-def test_without_any_source_the_refusal_says_what_was_looked_for(
-    tmp_path: Path, monkeypatch: Any,
-) -> None:
-    res, calls = _send(_python(tmp_path), monkeypatch)
-    assert res.exit_code == 1 and calls == []
-    out = _out(res)
-    assert "--release" in out and api.RELEASE_ENV in out and "git tag" in out
 
 
 def test_the_local_bill_keeps_the_version_the_build_states(
@@ -203,13 +190,9 @@ def test_the_local_bill_keeps_the_version_the_build_states(
     assert json.loads(calls[0]["sbom"])["metadata"]["component"]["version"] == "7.7.7"
 
 
-def test_the_help_and_readme_say_to_name_the_release_in_ci() -> None:
-    """sicherheit-2 on 442837e: a derived label comes from the scanned
-    content; in CI --release is the safe way, said where people read."""
+def test_the_help_names_release_and_branch_and_no_kind_option() -> None:
     res = CliRunner().invoke(main, ["--help"])
     help_text = " ".join(res.output.split())
-    assert "In CI name it here" in help_text and "your own machine" in help_text
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
-                      .read_text(encoding="utf-8").split())
-    assert "In CI, name the release with `--release` in the pipeline" in readme
-    assert "meant for work on your own machine" in readme
+    assert "--send needs exactly one of --release and --branch" in help_text
+    assert "JOCHWACHT_BRANCH" in help_text
+    assert not any("kind" in (p.name or "") for p in main.params)
