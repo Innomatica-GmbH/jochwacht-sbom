@@ -104,9 +104,9 @@ def decide(builds: list[MesonBuild], name: str) -> tuple[str, str, str]:
 def _json(path: Path) -> object:
     if not tree.is_file(path) or not tree.readable(path) or too_large(path):
         return None
-    try:
+    try:   # a customer's file: deep nesting is no crash (test_json_readers_guard)
         return json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
 
 
