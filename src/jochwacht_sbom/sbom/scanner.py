@@ -54,6 +54,7 @@ from jochwacht_sbom.sbom.cmake_conditions import (
     find_packages,
     version_from_cache,
 )
+from jochwacht_sbom.sbom.requirement_files import INCLUDE, RequirementFiles
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from jochwacht_sbom.sbom.markers import TargetEnv
@@ -439,7 +440,7 @@ def scan_conanfile_py(path: Path) -> list[Dependency]:
 
 
 #: ``-r FILE`` / ``--requirement FILE`` (pip): another requirements file.
-_REQ_INCLUDE = re.compile(r"^(?:-r|--requirement)(?:\s*=\s*|\s+)(\S+)$")
+_REQ_INCLUDE = INCLUDE
 
 
 def scan_requirements_txt(
@@ -550,75 +551,9 @@ def scan_requirements_txt(
     return deps
 
 
-def mark_dev_requirements(deps: list[Dependency], file_name: str) -> None:
-    """Mark what a requirements file named as development material gives."""
-    for dep in deps:
-        if dep.scope != "excluded":
-            dep.scope = "excluded"
-            dep.scope_reason = f"requirements file '{file_name}'"
-
-
-_REQ_ENTRY = re.compile(r"requirements[-_.].+\.txt", re.IGNORECASE)
-
-
-def requirement_entry_files(folder: Path) -> list[Path]:
-    """The pip requirements files of *folder* besides ``requirements.txt``
-    (#300, coordination 04.12.2026): ``requirements_all.txt``,
-    ``requirements-dev.txt`` …, and every ``*.txt`` of a folder named
-    ``requirements``."""
-    out: list[Path] = []
-    for entry in tree.entries(folder):
-        name = entry.name
-        if name == "requirements.txt" or not name.lower().endswith(".txt"):
-            continue
-        if (_REQ_ENTRY.fullmatch(name) or folder.name == "requirements") \
-                and tree.is_file(entry):
-            out.append(entry)
-    return out
-
-
-_REQ_CONSTRAINT = re.compile(r"^(?:-c|--constraint)(?:\s*=\s*|\s+)(\S+)$")
-
-
-def _constraints_files(folder: Path, entries: list[Path]) -> set[Path]:
-    """The requirements files of *folder* that are constraints files (#511):
-    named so (``requirements-constraints.txt``, ``constraints-3.11.txt``),
-    or named by a ``-c`` of a requirements file here and by no ``-r``.
-    superset's plugin-chart-country-map/scripts/requirements-constraints.txt
-    (a notebook's pins) put 8 packages into the bill."""
-    named = {e for e in entries if re.search(r"(^|[-_.])constraints?($|[-_.])",
-                                             e.name.rsplit(".", 1)[0].lower())}
-    pinned: set[Path] = set()
-    included: set[Path] = set()
-    for f in [*entries, folder / "requirements.txt"]:
-        if not tree.is_file(f):
-            continue
-        try:
-            lines = requirement_lines(f.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            continue
-        for line in lines:
-            stripped = line.strip()
-            for rx, into in ((_REQ_CONSTRAINT, pinned), (_REQ_INCLUDE, included)):
-                m = rx.match(stripped)
-                if m:
-                    into.add((f.parent / m.group(1)).resolve())
-    by_link = {e for e in entries if e.resolve() in pinned and e.resolve() not in included}
-    return named | by_link
-
-
-def is_dev_requirements_file(file_name: str) -> bool:
-    """Whether a requirements file's name says development material:
-    ``dev.txt``, ``requirements-test.txt``, ``requirements_docs.txt`` yes;
-    ``base.txt``, ``requirements.txt``, ``requirements_all.txt`` no."""
-    from jochwacht_sbom.sbom.dev_scope import is_dev_group
-
-    stem = file_name.rsplit(".", 1)[0].lower()
-    stem = re.sub(r"^requirements[-_.]?", "", stem)
-    stem = re.sub(r"pre[-_.]?commit", "precommit", stem)   # requirements_test_pre_commit
-    parts = [p for p in re.split(r"[-_.\s]+", stem) if p]
-    return bool(parts) and (is_dev_group(stem) or all(
-        p == "precommit" or is_dev_group(p) for p in parts))
+mark_dev_requirements = RequirementFiles.mark_dev
+requirement_entry_files = RequirementFiles.entries
+is_dev_requirements_file = RequirementFiles.is_dev_file
 
 
 def _resolved_key(path: Path) -> str:
@@ -3597,18 +3532,13 @@ def scan_directory(
                if not _file_ignored(e, tree_root, ignore_patterns)]
     # #511: a constraints file pins versions, it installs nothing (pip -c);
     # named in the run, its packages not in the bill
-    constraints = _constraints_files(path, entries)
+    constraints = RequirementFiles.constraints(path, entries, requirement_lines)
     for entry in [e for e in entries if e in constraints]:
         tree.note_requirements_constraints(entry)
     entries = [e for e in entries if e not in constraints]
     if entries:
-        family = [*entries, path / "requirements.txt"]
-        if path.name == "requirements":
-            family += [path.parent / "requirements.txt",
-                       *requirement_entry_files(path.parent)]
-        production = any(f.is_file() and not is_dev_requirements_file(f.name)
-                         and not _file_ignored(f, tree_root, ignore_patterns)
-                         for f in family)
+        production = RequirementFiles.production_beside(
+            path, entries, lambda f: _file_ignored(f, tree_root, ignore_patterns))
         for entry in entries:
             if not _readable(entry, tree_root):
                 continue
