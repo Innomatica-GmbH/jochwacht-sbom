@@ -260,6 +260,8 @@ def build_cyclonedx(
             product["licenses"] = licences
     if release and release != version:
         product["properties"] = [{"name": "jochwacht:release-label", "value": release}]
+    if stats.repo_parts:     # #606: the product's repositories, never in components
+        product["components"] = stats.repo_parts
     metadata: dict[str, object] = {
         "timestamp": datetime.now(tz=UTC).isoformat(timespec="seconds"),
         # What this bill was read FROM: "build" = a configured build /
