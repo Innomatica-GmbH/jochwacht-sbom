@@ -11,7 +11,8 @@ create-spdx) gets the purl of that recipe. Nothing is guessed: without pkgdata, 
 pkgdata does not name, for a build tool (``-native``, ``nativesdk-``) and for the source
 documents of create-spdx (``glibc-source-1``) there is no purl, and
 the report counts it with its reason. A purl the bill already carries is the customer's
-statement and stays.
+statement and stays. #731: the purl carries the release the build states,
+``?distro=yocto-5.0`` (build_release.py); without one, none, and the report says why.
 
 Kept free of suite-only code: one of the files ``ci/sync-twin.py`` copies into the collector,
 which wires it into its own Yocto reading.
@@ -91,7 +92,12 @@ def apply_recipe_purls(deps: Iterable[Dependency], build_dir: Path) -> list[str]
     ``deps`` are the entries the build gave (ecosystem ``yocto``) whose purl is not the
     customer's: the caller passes them with ``purl`` empty.
     """
+    from jochwacht_sbom.sbom.build_release import with_distro, yocto_release
+
     origin = built_from(build_dir)
+    tmp = _tmp_dir(build_dir) if origin is not None else None
+    release, no_release = yocto_release(i.data for i in _stated_images(tmp)) if tmp else ("", "")
+    given = 0
     missing: Counter[str] = Counter()
     for dep in deps:
         if dep.purl:
@@ -103,14 +109,16 @@ def apply_recipe_purls(deps: Iterable[Dependency], build_dir: Path) -> list[str]
         elif origin is None:
             missing[NO_PKGDATA] += 1
         elif dep.name in origin:
-            dep.purl = recipe_purl(*origin[dep.name])
+            dep.purl = with_distro(recipe_purl(*origin[dep.name]), release)
+            given += 1
         else:
             missing[NOT_IN_PKGDATA] += 1
+    lines = [no_release] if given and no_release else []
     if not missing:
-        return []
+        return lines
     reasons = ", ".join(f"{reason}: {count}" for reason, count in sorted(missing.items()))
-    return [f"Yocto entries without purl (built from unknown): {sum(missing.values())} "
-            f"({reasons})"]
+    return [*lines, f"Yocto entries without purl (built from unknown): "
+                    f"{sum(missing.values())} ({reasons})"]
 
 
 __all__ = ["BUILD_TOOL", "NOT_IN_PKGDATA", "NO_PKGDATA", "SOURCE", "apply_recipe_purls",
