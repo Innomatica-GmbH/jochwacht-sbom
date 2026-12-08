@@ -44,9 +44,15 @@ listed as excluded, "not in the build", with `jochwacht:not-in-build`; it is
 no gap. A configured **Meson** build (`meson-info/`) decides the same way:
 a dependency it found carries the version it found
 (`build/meson-info/intro-dependencies.json: freetype2`), one it did not
-find is "not in the build". Every build folder inside the scanned folder is
-read; one elsewhere you name with `--build-dir` (its path never enters the
-bill):
+find is "not in the build". A configured CMake build also names the CMake
+files it read (`CMakeFiles/Makefile.cmake`, or `build.ninja`): what a file
+it did not read declares is "not in the build" too, and so is a
+`find_library` the cache records as `…-NOTFOUND`. A **cross build**
+(`CMAKE_CROSSCOMPILING` in `CMakeFiles/<version>/CMakeSystem.cmake`) takes
+no version from the machine the tool runs on: what pkg-config or the
+packages of this machine say is not what the target links. Every build
+folder inside the scanned folder is read; one elsewhere you name with
+`--build-dir` (its path never enters the bill):
 
 ```bash
 jochwacht-sbom . --build-dir ../out/build
