@@ -137,6 +137,9 @@ class CheckStats(BaseModel):
     #: Links in the scanned folder that lead out of it, not followed (#327).
     #: Relative paths inside the customer's own folder; local only, never sent.
     links_outside: list[str] = Field(default_factory=list, exclude=True)
+    #: #711: folders deeper than tree.MAX_DEPTH, relative, not read: the bill
+    #: is incomplete (named in the closing line and in the bill). Local only.
+    too_deep: list[str] = Field(default_factory=list, exclude=True)
     #: npm (#318): packages listed under their real name instead of the
     #: alias folder, and packages kept as shipped although a copy elsewhere
     #: is dev/test material. Local only.
