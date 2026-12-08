@@ -43,7 +43,8 @@ def test_native_what_the_build_did_not_read_is_not_in_the_build(
     b = bill(_tree(tmp_path, "build"))
     assert b.exit_code == 0, b.output
     c = _by(b)
-    for name in ("event", "event2", "mbedtls", "mbedx509", "Freetype"):
+    # pico_sdk: FetchContent in cmake/pico_sdk_import.cmake, a module (#474)
+    for name in ("event", "event2", "mbedtls", "mbedx509", "Freetype", "pico_sdk"):
         (comp,) = c[name]
         assert scope(comp) == "excluded" and "version" not in comp, name
         assert props(comp)["jochwacht:not-shipped-reason"] == UNREAD
@@ -55,6 +56,7 @@ def test_native_what_the_build_did_not_read_is_not_in_the_build(
     # in the top file (read) and in plugin-standalone (not read): one row
     assert len(c["Git"]) == 1
     assert [x["name"] for x in b.components if scope(x) == "required"] == ["OpenSSL"]
+    assert not [x["name"] for x in b.components if scope(x) == "optional"]
     valid_cyclonedx(b.doc)
 
 

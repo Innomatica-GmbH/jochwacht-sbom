@@ -1231,23 +1231,23 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
     return deps
 
 
-def scan_cmake_fetches(path: Path, root: Path | None = None) -> list[Dependency]:
-    """The fetches of a ``*.cmake`` module (#474, #541; see cmake_fetches)."""
-    return CMakeFetches.of_module(path, root)
+def scan_cmake_fetches(path: Path, root: Path | None = None,
+                       cmake_ctx: CMakeContext | None = None) -> list[Dependency]:
+    """The fetches of a ``*.cmake`` module (#474, #541; see cmake_fetches);
+    #703: of a module the configured build did not read, not in the build."""
+    from jochwacht_sbom.sbom.cmake_build import unread
+
+    deps = CMakeFetches.of_module(path, root)
+    return unread(deps, cmake_ctx, path) if cmake_ctx is not None else deps
 
 
 def scan_cmake(
     path: Path, *, cmake_ctx: CMakeContext | None = None, root: Path | None = None,
 ) -> list[Dependency]:
-    """Best-effort scan of CMakeLists.txt for FetchContent and find_package.
-
-    ``find_package`` is classified branch-, option- and cache-aware:
-    a call behind an off-by-default ``option()`` is an ALTERNATIVE — it carries
-    its guard in :attr:`Dependency.condition` and is never reported as present.
-    A ``CMakeCache.txt`` in the tree decides the build: branches not taken are
-    dropped. *cmake_ctx* is the project-wide option/cache context; when omitted
-    it is built from *path*'s directory (covers a standalone single-file scan).
-    """
+    """FetchContent and find_package of a CMakeLists.txt, branch-, option- and
+    cache-aware: behind an off-by-default ``option()`` an ALTERNATIVE (its guard
+    in ``condition``); what a configured build does not take or read is "not in
+    the build" (#700, #703). *cmake_ctx*: the project-wide context, else *path*'s."""
     deps: list[Dependency] = []
     try:
         content = path.read_text(encoding="utf-8")
@@ -3450,14 +3450,13 @@ def scan_directory(
                 all_deps.extend(_read_with(
                     scanner_key, filename, _SCANNER_FUNCS[scanner_key], filepath,
                 ))
-    # #474: a *.cmake module fetches too (pico-sdk tools/Findpicotool.cmake:
-    # FetchContent_Populate); only its fetches are read, its find_package
-    # calls are a Find module's searches, not the project's dependencies.
+    # #474: a *.cmake module fetches too (pico-sdk Findpicotool.cmake); only its
+    # fetches are read, its find_package calls are a Find module's searches.
     for module in sorted(path.glob("*.cmake")):
         if module.is_file() and _readable(module, tree_root) \
                 and not _file_ignored(module, tree_root, ignore_patterns):
             found = _read_with("cmake", module.name, scan_cmake_fetches, module,
-                               root=tree_root)
+                               root=tree_root, cmake_ctx=cmake_ctx)
             if found and read_files is not None:
                 read_files.append(module)
             all_deps.extend(found)
