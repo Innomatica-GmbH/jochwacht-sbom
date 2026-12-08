@@ -40,14 +40,16 @@ def test_kirkstone_packages_carry_the_purl_of_their_recipe(tmp_path: Path, bill:
 
 @pytest.mark.story(403)
 def test_without_pkgdata_no_purl_is_guessed(tmp_path: Path, bill: Any) -> None:
-    """The counter-check: the same image without pkgdata. No purl from the
-    package name; the run counts the packages with the reason."""
+    """The counter-check: the same image without pkgdata. No recipe purl from
+    the package name (the bill's generic fallback, as the suite writes it,
+    claims no recipe); the run counts the packages with the reason."""
     build = tmp_path / "build"
     shutil.copytree(FIX / "yocto_kirkstone104_excerpt", build, symlinks=True)
     shutil.rmtree(build / "tmp" / "pkgdata")
     b = bill(build / "tmp")
     assert b.exit_code == 0, b.output
     purls = _purls(b)
-    assert "libz1" in purls and not purls["libz1"]
+    assert not any(p.startswith("pkg:yocto/") for p in purls.values()), purls
+    assert purls["libz1"] == "pkg:generic/libz1@1.2.11"
     assert "Yocto entries without purl (built from unknown): 30" in b.output
     assert "no pkgdata in the build directory: 30" in b.output
