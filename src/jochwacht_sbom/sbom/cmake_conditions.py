@@ -643,6 +643,10 @@ def _load_cache(path: Path, into: dict[str, str],
 #: Directories not walked when collecting options (mirror the scanner).
 _SKIP_DIRS: frozenset[str] = frozenset({
     "node_modules", "__pycache__", "target", "vendor", "dist", "venv",
+    # Meson's working folder: its CMakeCache.txt files are Meson's probes for a
+    # dependency (cmake_glew/), not a configured CMake build of the project
+    # (#701: harfbuzz's GLEW stood "not in the build" by such a probe)
+    "meson-private",
 })
 
 

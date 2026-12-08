@@ -178,6 +178,8 @@ class TestNoComponentLeavesWithoutAScope:
             name="wolfssl", version="", ecosystem="cmake",
             detection_method="regex-cmake", tier=4, confidence=0.7,
             source_file="lib/tls/CMakeLists.txt", context="",
+            # #701: the fields of BuildFileDependency a configured build sets
+            in_build=False, version_evidence="", not_in_build="",
         )
         with patch("jochwacht_sbom.collector.run_pipeline",
                    return_value=([fake], [], [])):

@@ -39,6 +39,7 @@ from jochwacht_sbom.sbom.classify import (
     is_invalid_name,
     strip_control_chars,
 )
+from jochwacht_sbom.sbom.cmake_build import meson_reconcile, pipeline_build_state
 from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
@@ -681,6 +682,7 @@ def collect_components(
     include_declared_metadata: bool = True,
     target_envs: list[TargetEnv] | None = None,
     build_cache: Path | None = None,   # #700: CMakeCache.txt of --build-dir
+    build_dir: Path | None = None,     # #701: --build-dir itself (a Meson build)
 ) -> tuple[list[CheckComponent], CheckStats]:
     """Collect deduplicated dependency metadata from a project directory.
 
@@ -927,12 +929,11 @@ def collect_components(
     pipeline_deps, _artifacts, _internal = run_pipeline(
         path, build_files, enabled_tiers=tiers
     )
-    # Reconcile CMake find_package hits with the branch/option/cache truth
-    # (Befund 38/41): drop names the configured build did not take, mark an
-    # off-by-default alternative's guard into context. run_pipeline does not
-    # do this itself, so the collector must (the suite does it in
-    # analyze_with_pipeline).
+    # Reconcile with the configured build, as the suite's analyze_with_pipeline:
+    # CMake find_package hits with the branch/option/cache truth (Befund 38/41),
+    # #701: Meson dependencies with what meson-info says (found, version, not in build)
     pipeline_deps = _apply_cmake_conditions(pipeline_deps, path, extra_cache=build_cache)
+    meson_reconcile(pipeline_deps, path, extra=build_dir)
     # Cross-path match stays fuzzy (a build file writes
     # `GStreamer_video` for what the lockfile calls `gstreamer`);
     # only the identity key above is exact.
@@ -1010,16 +1011,15 @@ def collect_components(
             source_type=pdep.detection_method or "build-file",
             tier=pdep.tier,
             confidence=pdep.confidence,
-            # Kein leerer Scope mehr (Befund 81 Nachtrag): an libwebsockets
-            # gemessen blieben so 15 von 30 Komponenten ungestempelt, und der
-            # Bericht konnte Produkt und Testmaterial nicht trennen — genau
-            # die Aussage, für die der Gratis-Check da ist. "optional" ist
-            # hier die belegbare: aus einer Baudatei gelesen, ohne
-            # aufgeloesten Bau ist nicht entscheidbar, ob sie mitgeht.
+            # Kein leerer Scope mehr (Befund 81 Nachtrag: libwebsockets 15 von 30
+            # ungestempelt, Produkt und Testmaterial nicht zu trennen). "optional" ist
+            # die belegbare: aus einer Baudatei gelesen, ohne aufgeloesten Bau nicht
+            # entscheidbar, ob sie mitgeht (#701: ein konfigurierter Bau entscheidet).
             scope="excluded" if is_excluded else "optional",
             properties={"excluded-folder": src_folder} if src_folder else {},
             scope_reason=material_reason(src_folder) if src_folder else "",
         )
+        pipeline_build_state(merged[key], pdep)   # #701: what a configured build says
         maven_reason = _maven_not_shipped(pdep.scope) if pdep.ecosystem == "maven" else ""
         if maven_reason:
             # #505: the pipeline's pom reader says the scope too (an own
@@ -1117,10 +1117,10 @@ def collect_components(
             if d.version:
                 _by_key[(d.name, d.ecosystem)].version = d.version
 
-    # Lifecycle mirrors the suite: a configured build (cache) or
+    # Lifecycle mirrors the suite: a configured build (cache, #701 meson-info) or
     # resolved output (lockfile / build output) is "build" provenance; only
     # declarations is "design"; nothing found stays "".
-    has_cache = cmake_ctx.has_cache
+    has_cache = cmake_ctx.has_cache or any(d.in_build or d.not_in_build for d in pipeline_deps)
     resolved = any(
         c.source_type in ("lockfile", "build-output", "declared") for c in real
     )
