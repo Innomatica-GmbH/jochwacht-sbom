@@ -52,7 +52,7 @@ from jochwacht_sbom.sbom.cmake_conditions import (
     CMakeContext,
     build_cmake_context,
     find_packages,
-    version_from_cache,
+    version_evidence_from_cache,
 )
 from jochwacht_sbom.sbom.cmake_fetches import CMakeFetches
 from jochwacht_sbom.sbom.requirement_files import INCLUDE, RequirementFiles
@@ -1261,16 +1261,16 @@ def scan_cmake(
 
     ctx = cmake_ctx if cmake_ctx is not None else build_cmake_context(path.parent)
     from jochwacht_sbom.sbom.classify import is_build_tool
+    from jochwacht_sbom.sbom.cmake_build import not_in_build_fields, version_evidence
 
     for hit in find_packages(content, ctx):
-        if hit.state == "absent":
-            continue  # the cache decides this branch is not built
-        # find_package(X 1.2) declares a MINIMUM, not the linked version
-        # (#475: eclipse-paho-mqtt-c 1.3.14 stood as the version): it is the
-        # declared range ">=1.2", the version stays unresolved unless a
-        # configured build's cache names it.
-        version = ""
-        declared = f">={hit.version}" if hit.version else ""
+        if hit.state == "absent":   # #700: the configured build does not take it
+            deps.append(Dependency(**not_in_build_fields(hit, ctx)))
+            continue
+        # find_package(X 1.2) declares a MINIMUM, not the linked version (#475:
+        # eclipse-paho-mqtt-c 1.3.14 stood as the version): the declared range ">=1.2",
+        # the version stays unresolved unless a configured build's cache names it.
+        version, declared, evidence = "", f">={hit.version}" if hit.version else "", ""
         source_kind = "manifest"
         scope = ""
         condition = ""
@@ -1280,8 +1280,8 @@ def scan_cmake(
         if hit.name in ctx.program_modules or is_build_tool(hit.name):
             scope = "excluded"
         if hit.state == "conditional":
-            # An alternative behind an off-by-default option — surfaced with
-            # its guard, never confirmed; optional in the generated SBOM.
+            # An alternative behind an off-by-default option — surfaced with its guard,
+            # never confirmed; optional in the generated SBOM.
             condition = hit.condition
             scope = "optional"
         elif ctx.has_cache:
@@ -1291,7 +1291,7 @@ def scan_cmake(
             # FILE, not on a variable hit — libwebsockets detects TLS in its own
             # lib/tls/CMakeLists.txt, so the cache has no OPENSSL_VERSION).
             source_kind = ""
-            cache_ver = version_from_cache(hit.name, ctx)
+            cache_ver, evidence = version_evidence_from_cache(hit.name, ctx)
             if cache_ver:
                 version, declared = cache_ver, ""
         deps.append(Dependency(
@@ -1302,7 +1302,7 @@ def scan_cmake(
             source_kind=source_kind,
             condition=condition,
             scope=scope,
-            declared_range=declared,
+            declared_range=declared, properties=version_evidence(version, evidence),
         ))
 
     logger.info("Found %d dependencies in %s", len(deps), path)
