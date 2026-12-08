@@ -18,6 +18,11 @@ and named as not read. ``self.tested_reference_str`` is not counted: Conan
 sets it to the package a test_package tests, the project's own.
 
 Ranges and the roles of the sections are those of conanfile.txt (#493).
+
+#698: a loop over the recipe's data, ``for req in self.conan_data["requirements"]:
+self.requires(req)`` (CuraEngine), takes the entries of that key from the
+``conandata.yml`` beside the recipe; their condition is the one around the
+loop. A key the file does not hold stays not read.
 """
 
 from __future__ import annotations
@@ -74,8 +79,35 @@ def _own_reference(node: ast.AST) -> bool:
     return isinstance(node, ast.Attribute) and node.attr == _OWN_REFERENCE
 
 
-def read(text: str) -> Recipe:
-    """The requirements of the recipe *text*; raises SyntaxError."""
+def _data_loop(item: ast.AST, parents: dict[ast.AST, ast.AST]) -> tuple[ast.For, str] | None:
+    """The ``for`` that binds *item* over ``self.conan_data["KEY"]`` (or
+    ``.get("KEY")``), with KEY; None for anything else."""
+    if not isinstance(item, ast.Name):
+        return None
+    up = parents.get(item)
+    while up is not None and not isinstance(up, ast.FunctionDef):
+        if isinstance(up, ast.For) and isinstance(up.target, ast.Name) \
+                and up.target.id == item.id:
+            it = up.iter
+            if isinstance(it, ast.Call) and isinstance(it.func, ast.Attribute) \
+                    and it.func.attr == "get" and it.args:
+                key, data = it.args[0], it.func.value
+            elif isinstance(it, ast.Subscript):
+                key, data = it.slice, it.value
+            else:
+                return None
+            if isinstance(data, ast.Attribute) and data.attr == "conan_data" \
+                    and isinstance(key, ast.Constant) and isinstance(key.value, str):
+                return up, key.value
+            return None
+        up = parents.get(up)
+    return None
+
+
+def read(text: str, conandata: dict[str, Any] | None = None) -> Recipe:
+    """The requirements of the recipe *text*; raises SyntaxError. *conandata*
+    is the recipe's conandata.yml, for loops over ``self.conan_data``."""
+    conandata = conandata or {}
     tree = ast.parse(text)
     recipe = Recipe()
     parents: dict[ast.AST, ast.AST] = {}
@@ -103,6 +135,11 @@ def read(text: str) -> Recipe:
             ref = _literal(item)
             if ref is not None:
                 recipe.requirements.append(Requirement(ref.strip(), role, cond, item.lineno))
+            elif (loop := _data_loop(item, parents)) is not None \
+                    and isinstance(entries := conandata.get(loop[1]), list) \
+                    and entries and all(isinstance(e, str) for e in entries):
+                recipe.requirements.extend(Requirement(e.strip(), role, condition(loop[0]),
+                                                       item.lineno) for e in entries)
             elif not _own_reference(item):
                 recipe.dynamic += 1
 
@@ -132,4 +169,19 @@ def read(text: str) -> Recipe:
 
 
 def read_file(path: Path) -> Recipe:
-    return read(path.read_text(encoding="utf-8"))
+    return read(path.read_text(encoding="utf-8"), _conandata(path.parent / "conandata.yml"))
+
+
+def _conandata(path: Path) -> dict[str, Any]:
+    """conandata.yml beside a recipe, {} when there is none or it is unreadable."""
+    import yaml
+
+    from jochwacht_sbom.core.file_limit import too_large
+
+    if not path.is_file() or too_large(path):
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return {}
+    return data if isinstance(data, dict) else {}

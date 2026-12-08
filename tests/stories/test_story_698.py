@@ -96,3 +96,30 @@ def test_fetch_tag_through_an_overridable_variable_stays_open(tmp_path: Path, bi
         f"{setting}\nFetchContent_Declare(cjson GIT_REPOSITORY "
         "https://github.com/DaveGamble/cJSON.git GIT_TAG ${LIB_TAG})\n", encoding="utf-8")
     assert not _by_name(bill(tmp_path))["cjson"].get("version")
+
+
+# --- 4. conandata.yml: a recipe that requires what its data lists ----------
+
+@pytest.mark.story(698)
+def test_conandata_requirements_of_curaengine(tmp_path: Path, bill: Any) -> None:
+    """CuraEngine: for req in self.conan_data["requirements"]: self.requires(req)."""
+    comps = _by_name(bill(_copy("curaengine_2dcc3ec", tmp_path / "CuraEngine")))
+    assert comps["onetbb"]["version"] == "2022.3.0"
+    assert comps["libpng"]["version"] == "1.6.48"
+    assert comps["cura-formulae-engine"]["version"] == "1.2.1"
+    arcus = comps["arcus"]
+    assert (arcus["version"], arcus["scope"]) == ("5.11.1", "optional")
+    assert props(arcus)["jochwacht:condition"] == "conanfile.py: if self.options.enable_arcus"
+    # a range in conandata.yml stays a range
+    assert not comps["scripta"].get("version")
+    assert props(comps["scripta"])["jochwacht:declared-range"] == ">=1.1.0"
+
+
+@pytest.mark.story(698)
+def test_conandata_without_the_key_stays_not_read(tmp_path: Path, bill: Any) -> None:
+    """The counter-check: without conandata.yml nothing of it is invented."""
+    proj = _copy("curaengine_2dcc3ec", tmp_path / "CuraEngine")
+    (proj / "conandata.yml").unlink()
+    comps = _by_name(bill(proj))
+    assert "onetbb" not in comps and "arcus" not in comps
+    assert comps["boost"]["version"] == "1.88.0"   # the literals stay
