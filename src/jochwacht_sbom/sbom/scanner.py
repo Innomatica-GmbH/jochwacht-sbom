@@ -54,6 +54,7 @@ from jochwacht_sbom.sbom.cmake_conditions import (
     find_packages,
     version_from_cache,
 )
+from jochwacht_sbom.sbom.cmake_fetches import CMakeFetches
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from jochwacht_sbom.sbom.markers import TargetEnv
@@ -1295,42 +1296,13 @@ def scan_vcpkg_json(path: Path) -> list[Dependency]:
     return deps
 
 
-def _fetches(content: str) -> list[Dependency]:
-    """FetchContent_Declare/_Populate and ExternalProject_Add that download
-    (shared reader, #474) as components."""
-    from jochwacht_sbom.analyzer.parsers.cmake import fetch_content_declarations
-
-    return [Dependency(
-        name=decl.name,
-        version=decl.version,
-        ecosystem="cmake",
-        purl=_make_purl("cmake", decl.name, decl.version),
-        declared_range=decl.declared_range,
-    ) for decl in fetch_content_declarations(content)]
-
-
-#: #541 (coordination 05.12.2026): a module's function may serve tests
-#: only (vowpal_wabbit fetches googletest in cmake/VowpalWabbitUtils.cmake);
-#: which calls it is not read. No name list decides.
-CMAKE_MODULE_FETCH_REASON = "fetched in a CMake module; test-only use not determined"
-
-
-def scan_cmake_fetches(path: Path) -> list[Dependency]:
-    """The fetches of a ``*.cmake`` module (#474): optional, with the reason
-    that its use is not determined (#541)."""
-    try:
-        deps = _fetches(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        logger.warning("Failed to read %s: %s", path, exc)
-        return []
-    for dep in deps:
-        dep.scope = "optional"
-        dep.properties["not-resolved-reason"] = CMAKE_MODULE_FETCH_REASON
-    return deps
+def scan_cmake_fetches(path: Path, root: Path | None = None) -> list[Dependency]:
+    """The fetches of a ``*.cmake`` module (#474, #541; see cmake_fetches)."""
+    return CMakeFetches.of_module(path, root)
 
 
 def scan_cmake(
-    path: Path, *, cmake_ctx: CMakeContext | None = None,
+    path: Path, *, cmake_ctx: CMakeContext | None = None, root: Path | None = None,
 ) -> list[Dependency]:
     """Best-effort scan of CMakeLists.txt for FetchContent and find_package.
 
@@ -1350,7 +1322,7 @@ def scan_cmake(
 
     # Each declaration read up to its own ")" (shared reader, as in the
     # suite): version from GIT_TAG or the URL archive; a branch is none.
-    deps.extend(_fetches(content))
+    deps.extend(CMakeFetches.declared(content, root))
 
     ctx = cmake_ctx if cmake_ctx is not None else build_cmake_context(path.parent)
     from jochwacht_sbom.sbom.classify import is_build_tool
@@ -3539,6 +3511,7 @@ def scan_directory(
             if scanner_key == "cmake":
                 all_deps.extend(_read_with(
                     "cmake", filename, scan_cmake, filepath, cmake_ctx=cmake_ctx,
+                    root=tree_root,
                 ))
             elif scanner_key == "west_manifest":
                 all_deps.extend(_read_with(
@@ -3584,7 +3557,8 @@ def scan_directory(
     for module in sorted(path.glob("*.cmake")):
         if module.is_file() and _readable(module, tree_root) \
                 and not _file_ignored(module, tree_root, ignore_patterns):
-            found = _read_with("cmake", module.name, scan_cmake_fetches, module)
+            found = _read_with("cmake", module.name, scan_cmake_fetches, module,
+                               root=tree_root)
             if found and read_files is not None:
                 read_files.append(module)
             all_deps.extend(found)

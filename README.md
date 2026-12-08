@@ -518,6 +518,13 @@ is not a version: `find_package(X 1.2)`, `PKG_CHECK_MODULES(X >= 1.2)` and a
 to Cargo; only `=1.0.197` names one version) stay the declared range
 (`jochwacht:declared-range`), the version open.
 
+- **FetchContent / ExternalProject** in `CMakeLists.txt` and every `*.cmake`:
+  the version is the tag in `GIT_TAG` or the version in the `URL` archive name,
+  also through a variable the project sets exactly once to a literal
+  (protobuf: `GIT_TAG "${abseil-cpp-version}"` with
+  `set(abseil-cpp-version "20250814.1")`). A variable set twice, an
+  `option()`, a `CACHE` entry (`-D` overrides it) or a branch gives no version.
+
 ## When the tool fails: the diagnosis file
 
 A defect in jochwacht-sbom must not be a silent gap in your bill, and it
