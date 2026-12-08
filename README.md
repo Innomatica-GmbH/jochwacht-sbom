@@ -528,6 +528,14 @@ to Cargo; only `=1.0.197` names one version) stay the declared range
   requirements, and the entries of `conandata.yml` a recipe loops over
   (`for req in self.conan_data["requirements"]: self.requires(req)`), with the
   condition around the loop. A range stays a range.
+- **Meson wraps** (`subprojects/*.wrap`) are a fallback: Meson builds one only
+  when the system lacks the dependency, and which one was built is not in the
+  files. A wrap therefore never sets the version. It is noted on the
+  component that the wrap provides, under the exact name in `[provide]` or
+  the wrap's own name, as `jochwacht:fallback-version` (a `[wrap-file]`, or a
+  `[wrap-git]` at a release `x.y.z`), `jochwacht:fallback-commit` or
+  `jochwacht:fallback-revision` (a branch such as `main`, no version), plus
+  `jochwacht:fallback-source`. A name that two wraps provide gets none.
 
 ## When the tool fails: the diagnosis file
 
