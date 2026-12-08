@@ -27,6 +27,12 @@ class BuildFileDependency(BaseModel):
     #: #505: what the file says of the role, as written: Maven's <scope>
     #: (test, provided, system …) or "plugin" for a build plugin's dependency
     scope: str = ""
+    #: #701: what a configured build says (sbom/meson_build.py): it found the
+    #: dependency, the file and entry of its version, or the file stating it
+    #: did not find it ("not in the build", build_folder.py)
+    in_build: bool = False
+    version_evidence: str = ""
+    not_in_build: str = ""
 
 
 class BuildFileArtifact(BaseModel):
