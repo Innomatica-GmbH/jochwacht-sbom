@@ -50,7 +50,15 @@ it did not read declares is "not in the build" too, and so is a
 `find_library` the cache records as `…-NOTFOUND`. A **cross build**
 (`CMAKE_CROSSCOMPILING` in `CMakeFiles/<version>/CMakeSystem.cmake`) takes
 no version from the machine the tool runs on: what pkg-config or the
-packages of this machine say is not what the target links. Every build
+packages of this machine say is not what the target links. A **vcpkg**
+build (manifest mode, `vcpkg_installed/` in the build folder, or beside
+`vcpkg.json` after `vcpkg install`) decides its ports: each carries the
+version vcpkg installed, with `jochwacht:evidence:version`
+(`build/vcpkg_installed/vcpkg/status: openssl 3.5.10`), its port version
+and the licence of the port's `vcpkg.spdx.json`; a port vcpkg did not
+install for your triplet (`"platform": "windows"` on Linux) is "not in the
+build". A library CMake found in vcpkg's install is that port, one row. A
+port your CMake files use only in tests is excluded. Every build
 folder inside the scanned folder is read; one elsewhere you name with
 `--build-dir` (its path never enters the bill):
 
