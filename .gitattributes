@@ -4,3 +4,6 @@ tests/fixtures/bills_before_700/*.json -text
 tests/fixtures/libwebsockets_5154ecd*/** -text
 # #702: a real vcpkg build folder (status, .list, CMakeCache), read as written
 tests/fixtures/mosquitto_6e68a2b_vcpkg/** -text
+# #704: a real config.log and real .pc files, read as written
+tests/fixtures/openvpn_7812694_configure/** -text
+tests/fixtures/pkgconfig_sysroot_ubuntu2404/** -text

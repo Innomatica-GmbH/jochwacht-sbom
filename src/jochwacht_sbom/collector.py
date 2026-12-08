@@ -32,6 +32,7 @@ from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.exceptions import CheckCollectionError
 from jochwacht_sbom.diagnosis import record_failure
 from jochwacht_sbom.payload import CheckComponent, CheckStats
+from jochwacht_sbom.sbom import cmake_build as builds
 from jochwacht_sbom.sbom.classify import (
     _C_KEYWORDS,
     _looks_like_library,
@@ -39,7 +40,7 @@ from jochwacht_sbom.sbom.classify import (
     is_invalid_name,
     strip_control_chars,
 )
-from jochwacht_sbom.sbom.cmake_build import in_build_wins, meson_reconcile, pipeline_build_state
+from jochwacht_sbom.sbom.cmake_build import in_build_wins, pipeline_build_state
 from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
@@ -929,11 +930,10 @@ def collect_components(
     pipeline_deps, _artifacts, _internal = run_pipeline(
         path, build_files, enabled_tiers=tiers
     )
-    # Reconcile with the configured build, as the suite's analyze_with_pipeline:
-    # CMake find_package hits with the branch/option/cache truth (Befund 38/41),
-    # #701: Meson dependencies with what meson-info says (found, version, not in build)
+    # Reconcile with the configured build, as the suite's analyze_with_pipeline: CMake's
+    # cache (Befund 38/41), then meson-info (#701) and config.log (#704)
     pipeline_deps = _apply_cmake_conditions(pipeline_deps, path, extra_cache=build_cache)
-    meson_reconcile(pipeline_deps, path, extra=build_dir)
+    builds.build_reconcile(pipeline_deps, path, build_dir)
     # Cross-path match stays fuzzy (a build file writes
     # `GStreamer_video` for what the lockfile calls `gstreamer`);
     # only the identity key above is exact.
@@ -957,7 +957,7 @@ def collect_components(
             pdep.name = pdep.name.replace(":", "/", 1)
         if _not_component(pdep.name, pdep.ecosystem):
             continue  # ${ARGN} or self-dependency
-        if normalize_dep_name(pdep.name) in seen_names:
+        if normalize_dep_name(pdep.name) in seen_names and not builds.build_states(pdep, merged):
             continue
         # Already carried as a conditional alternative (path 1 scan_cmake):
         # the pipeline finding the same name again must not add a second,
@@ -1111,7 +1111,7 @@ def collect_components(
             d = _Dep(name=comp.name, version="", ecosystem=comp.ecosystem)
             _to_resolve.append(d)
             _by_key[(comp.name, comp.ecosystem)] = comp
-    if _to_resolve and not cmake_ctx.cross:   # #703: a cross build asks this machine nothing
+    if _to_resolve and not cmake_ctx.cross and builds.asks_this_machine(path, build_dir):
         resolve_system_libraries(_to_resolve)
         for d in _to_resolve:
             if d.version:
