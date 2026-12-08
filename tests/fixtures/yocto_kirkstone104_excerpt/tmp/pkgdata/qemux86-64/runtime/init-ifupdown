@@ -1,0 +1,23 @@
+PN: init-ifupdown
+PV: 1.0
+PR: r7
+PKGV: 1.0
+PKGR: r7
+LICENSE: GPL-2.0-only
+DESCRIPTION: This package provides high level tools to configure network interfaces
+SUMMARY: Basic TCP/IP networking init scripts and configuration files
+RDEPENDS:init-ifupdown: netbase
+RRECOMMENDS:init-ifupdown:  update-rc.d
+RCONFLICTS:init-ifupdown: netbase (< 1:5.0)
+SECTION: base
+PKG:init-ifupdown: init-ifupdown
+FILES:init-ifupdown: /usr/bin/* /usr/sbin/* /usr/libexec/* /usr/lib/lib*.so.*             /etc /com /var             /bin/* /sbin/*             /lib/*.so.*             /lib/udev /usr/lib/udev             /lib/udev /usr/lib/udev             /usr/share/init-ifupdown /usr/lib/init-ifupdown/*             /usr/share/pixmaps /usr/share/applications             /usr/share/idl /usr/share/omf /usr/share/sounds             /usr/lib/bonobo/servers
+CONFFILES:init-ifupdown: /etc/network/interfaces
+FILES_INFO:init-ifupdown: {"/etc/init.d/networking": 1956, "/etc/network/if-pre-up.d/nfsroot": 809, "/etc/network/interfaces": 129, "/etc/network/nm-disabled-eth0": 0}
+pkg_postinst:init-ifupdown: #!/bin/sh\nset -e\nif true && type update-rc.d >/dev/null 2>/dev/null; then\n\tif [ -n "$D" ]; then\n\t\tOPT="-r $D"\n\telse\n\t\tOPT="-s"\n\tfi\n\tupdate-rc.d $OPT networking start 01 2 3 4 5 . stop 80 0 6 1 .\nfi\n
+pkg_postrm:init-ifupdown: #!/bin/sh\nset -e\nif true && type update-rc.d >/dev/null 2>/dev/null; then\n\tif [ -n "$D" ]; then\n\t\tOPT="-f -r $D"\n\telse\n\t\tOPT="-f"\n\tfi\n\tupdate-rc.d $OPT networking remove\nfi\n
+pkg_prerm:init-ifupdown: #!/bin/sh\nset -e\nif true && [ -z "$D" -a -x "/etc/init.d/networking" ]; then\n\t/etc/init.d/networking stop || :\nfi\n
+FILERDEPENDSFLIST:init-ifupdown: /etc/init.d/networking /etc/network/if-pre-up.d/nfsroot
+FILERDEPENDS:/etc/init.d/networking:init-ifupdown:  /bin/sh
+FILERDEPENDS:/etc/network/if-pre-up.d/nfsroot:init-ifupdown:  /bin/sh
+PKGSIZE:init-ifupdown: 2894

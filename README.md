@@ -464,7 +464,10 @@ is no longer offered; with `--send` they end with a message.
   directory — it reads `deploy/images/**/*.manifest` (what is actually
   in your image) resp. `legal-info/manifest.csv`. The recipe source
   tree only says what *could* be built, so the build output is what
-  counts,
+  counts. The purl of a Yocto package names the recipe it was built from,
+  read from the build's pkgdata: `libz1` is `pkg:yocto/zlib@1.2.11`.
+  Without pkgdata, or for a package pkgdata does not name, there is no
+  purl; the run counts those packages with the reason,
 - **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
   without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the

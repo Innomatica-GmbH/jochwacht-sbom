@@ -1,0 +1,15 @@
+PN: init-system-helpers
+PV: 1.62
+PR: r0
+PKGV: 1.62
+PKGR: r0
+LICENSE: BSD-3-Clause & GPL-2.0-only
+DESCRIPTION: This package contains helper tools that are necessary for switching between the various init systems that Debian contains (e. g. sysvinit or systemd). An example is deb-systemd-helper, a script that enables systemd unit files without depending on a running systemd. It also includes the \\"service\\", \\"invoke-rc.d\\", and \\"update-rc.d\\" scripts which provide an abstraction for enabling, disabling, starting, and stopping services for all supported Debian init systems as specified by the policy. While this package is maintained by pkg-systemd-maintainers, it is NOT specific to systemd at all. Maintainers of other init systems are welcome to include their helpers in this package.
+SUMMARY: helper tools for all init systems
+SECTION: base
+PKG:init-system-helpers-service: init-system-helpers-service
+FILES:init-system-helpers-service: /usr/sbin/service
+FILES_INFO:init-system-helpers-service: {"/usr/sbin/service": 9104}
+FILERDEPENDSFLIST:init-system-helpers-service: /usr/sbin/service
+FILERDEPENDS:/usr/sbin/service:init-system-helpers-service:  /bin/sh
+PKGSIZE:init-system-helpers-service: 9104

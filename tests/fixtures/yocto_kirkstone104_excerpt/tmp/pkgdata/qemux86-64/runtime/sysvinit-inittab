@@ -1,0 +1,18 @@
+PN: sysvinit-inittab
+PV: 2.88dsf
+PR: r10
+PKGV: 2.88dsf
+PKGR: r10
+LICENSE: GPL-2.0-only
+DESCRIPTION: Inittab configuration for SysVinit.
+SUMMARY: Inittab configuration for SysVinit
+RCONFLICTS:sysvinit-inittab: busybox-inittab
+SECTION: base
+PKG:sysvinit-inittab: sysvinit-inittab
+FILES:sysvinit-inittab: /etc/inittab /bin/start_getty
+CONFFILES:sysvinit-inittab: /etc/inittab
+FILES_INFO:sysvinit-inittab: {"/bin/start_getty": 451, "/etc/inittab": 1140}
+pkg_postinst:sysvinit-inittab: set -e\n# run this on host and on target\nif [ "${SERIAL_CONSOLES_CHECK}" = "" ]; then\n       exit 0\nfi\n\nif [ -n "$D" ]; then\n    $INTERCEPT_DIR/postinst_intercept delay_to_first_boot sysvinit-inittab mlprefix=\n    exit 0\nfi\n# run this on the target\nif [ -e /proc/consoles ]; then\n\ttmp="${SERIAL_CONSOLES_CHECK}"\n\tfor i in $tmp\n\tdo\n\t\tj=`echo ${i} | sed -e s/^.*\\;//g -e s/\\:.*//g`\n\t\tk=`echo ${i} | sed s/^.*\\://g`\n\t\tif [ -z "`grep ${j} /proc/consoles`" ]; then\n\t\t\tif [ -z "${k}" ] || [ -z "`grep ${k} /proc/consoles`" ] || [ ! -e /dev/${j} ]; then\n\t\t\t\tsed -i -e /^.*${j}\\ /d -e /^.*${j}$/d /etc/inittab\n\t\t\tfi\n\t\tfi\n\tdone\n\tkill -HUP 1\nelse\n\texit 1\nfi\n
+FILERDEPENDSFLIST:sysvinit-inittab: /bin/start@underscore@getty
+FILERDEPENDS:/bin/start@underscore@getty:sysvinit-inittab:  /bin/sh
+PKGSIZE:sysvinit-inittab: 1591
