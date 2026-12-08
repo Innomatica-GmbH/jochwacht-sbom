@@ -644,9 +644,9 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             console.print(
                 "[yellow]No supported build system found in this directory."
                 "[/yellow]\n"
-                "Recognised: Conan, vcpkg, CMake, Cargo, npm/yarn/pnpm, Python "
-                "(pip/poetry/uv/pipenv), Go, Maven/Gradle, PHP (composer), Alire, Zephyr "
-                "(west.yml), FPGA projects (Vivado/Libero/Quartus) — and "
+                "Recognised: Conan, vcpkg, CMake, Make (Makefile, makefile, GNUmakefile), Meson, "
+                "Autotools, Cargo, npm/yarn/pnpm, Python (pip/poetry/uv/pipenv), Go, "
+                "Maven/Gradle, PHP (composer), Alire, Zephyr (west.yml), FPGA projects — and "
                 "Yocto/Buildroot BUILD OUTPUT, and unpacked Debian or Alpine images "
                 "(the package lists var/lib/dpkg/status, lib/apk/db/installed).\n"
                 "For a container image: unpack it (docker export <container> | tar -x "
