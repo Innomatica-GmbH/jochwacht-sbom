@@ -841,6 +841,19 @@ def buildroot_packages(build_dir: Path) -> tuple[list[BuildrootPackage], list[st
     if dropped_patches:
         warnings.append(f"{dropped_patches} patch(es) without a valid CycloneDX type "
                         f"in {path.name} were left out.")
+    # #731: the build's release as the distro of its purls (build_release.py)
+    from dataclasses import replace
+
+    from jochwacht_sbom.sbom.build_release import buildroot_configs, buildroot_release, with_distro
+
+    # where Buildroot writes them, and buildroot.config beside the SBOM found (legal-info)
+    configs = [*buildroot_configs(build_dir), path.parent / "buildroot.config"]
+    release, why = buildroot_release(
+        dict.fromkeys(c for c in configs if _within(c, build_dir)))
+    if why and packages:
+        warnings.append(why)
+    packages = [replace(p, purl=with_distro(p.purl, release))
+                if p.purl.startswith("pkg:buildroot/") else p for p in packages]
     return packages, warnings
 
 
