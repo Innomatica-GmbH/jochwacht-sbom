@@ -23,11 +23,18 @@ Ranges and the roles of the sections are those of conanfile.txt (#493).
 self.requires(req)`` (CuraEngine), takes the entries of that key from the
 ``conandata.yml`` beside the recipe; their condition is the one around the
 loop. A key the file does not hold stays not read.
+
+Story 492: a conanfile.py with Jinja syntax (``{%`` or ``{{``) that is no
+Python is a template for ``conan new`` (masl
+docker/masl-dev/conan-config/templates/command/new/*/conanfile.py), not a
+recipe: skipped, not named as not understood. A recipe that parses is read,
+also with ``{{`` in an f-string.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -44,6 +51,8 @@ ROLES = {
 #: Conan's reference of the package a test_package tests: the project's own.
 _OWN_REFERENCE = "tested_reference_str"
 
+#: Jinja: a statement or an expression of a template
+_JINJA = re.compile(r"\{%|\{\{")
 _BRANCHES = (ast.If, ast.IfExp, ast.Try, ast.For, ast.While, ast.With,
              ast.Match, ast.comprehension)
 
@@ -105,10 +114,16 @@ def _data_loop(item: ast.AST, parents: dict[ast.AST, ast.AST]) -> tuple[ast.For,
 
 
 def read(text: str, conandata: dict[str, Any] | None = None) -> Recipe:
-    """The requirements of the recipe *text*; raises SyntaxError. *conandata*
+    """The requirements of the recipe *text*; raises SyntaxError (a Jinja
+    template: no requirements). *conandata*
     is the recipe's conandata.yml, for loops over ``self.conan_data``."""
     conandata = conandata or {}
-    tree = ast.parse(text)
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        if _JINJA.search(text):
+            return Recipe()     # Story 492: a template for conan new, no recipe
+        raise
     recipe = Recipe()
     parents: dict[ast.AST, ast.AST] = {}
     for node in ast.walk(tree):

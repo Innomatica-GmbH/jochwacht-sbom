@@ -62,3 +62,26 @@ def test_a_recipe_that_is_no_python_is_named(tmp_path: Path) -> None:
     recipe = tmp_path / "conanfile.py"
     recipe.write_text("class (:\n", encoding="utf-8")
     assert scan_conanfile_py(recipe) == []
+
+
+def test_a_jinja_template_for_conan_new_is_no_recipe() -> None:
+    """Story 492: masl 7a59e1f's template for `conan new` ({% if requires
+    is defined %}) was named as not understood since the walk reaches it."""
+    from jochwacht_sbom.core import tree
+
+    template = (Path(__file__).resolve().parent / "fixtures" / "masl_7a59e1f_conan_template"
+                / "conan-config" / "templates" / "command" / "new" / "masl-domain"
+                / "conanfile.py")
+    recipe = conan_recipe.read(template.read_text(encoding="utf-8"))
+    assert recipe.requirements == [] and recipe.dynamic == 0
+    before = len(tree.not_understood())
+    assert scan_conanfile_py(template) == []
+    assert len(tree.not_understood()) == before
+
+
+def test_no_python_without_jinja_is_still_named(tmp_path: Path) -> None:
+    """Counter-check: only Jinja makes a file a template."""
+    import pytest
+
+    with pytest.raises(SyntaxError):
+        conan_recipe.read("class (:\n")

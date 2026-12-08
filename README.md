@@ -559,7 +559,9 @@ to Cargo; only `=1.0.197` names one version) stay the declared range
 - **Conan recipes** (`conanfile.py`, read without running it): literal
   requirements, and the entries of `conandata.yml` a recipe loops over
   (`for req in self.conan_data["requirements"]: self.requires(req)`), with the
-  condition around the loop. A range stays a range.
+  condition around the loop. A range stays a range. A `conanfile.py` with
+  Jinja syntax (`{%`, `{{`) that is no Python is a template for `conan new`,
+  not a recipe: it is skipped.
 - **Meson wraps** (`subprojects/*.wrap`) are a fallback: Meson builds one only
   when the system lacks the dependency, and which one was built is not in the
   files. A wrap therefore never sets the version. It is noted on the
