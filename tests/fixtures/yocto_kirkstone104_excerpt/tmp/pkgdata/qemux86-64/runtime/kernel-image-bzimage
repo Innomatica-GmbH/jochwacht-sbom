@@ -1,0 +1,17 @@
+PN: linux-yocto
+PV: 5.15.201+gitAUTOINC+b75d71b7f2_b5ccd2e275
+PR: r0
+PKGV: 5.15.201+git0+b75d71b7f2_b5ccd2e275
+PKGR: r0
+LICENSE: GPL-2.0-only
+DESCRIPTION: Linux kernel.
+SUMMARY: Linux kernel
+RPROVIDES:kernel-image-bzimage:  kernel-image-bzimage (=5.15.201+git0+b75d71b7f2_b5ccd2e275)
+SECTION: kernel
+PKG:kernel-image-bzimage: kernel-image-bzimage-5.15.201-yocto-standard
+ALLOW_EMPTY:kernel-image-bzimage: 1
+FILES:kernel-image-bzimage: /boot/bzImage-5.15.201-yocto-standard /boot/bzImage
+FILES_INFO:kernel-image-bzimage: {"/boot/bzImage-5.15.201-yocto-standard": 10059104}
+pkg_postinst:kernel-image-bzimage: set -e\nset +e\nif [ -n "$D" ]; then\n    ln -sf bzImage-5.15.201-yocto-standard $D/boot/bzImage > /dev/null 2>&1\nelse\n    ln -sf bzImage-5.15.201-yocto-standard boot/bzImage > /dev/null 2>&1\n    if [ $? -ne 0 ]; then\n        echo "Filesystem on boot/ doesn't support symlinks, falling back to copied image (bzImage)."\n        install -m 0644 boot/bzImage-5.15.201-yocto-standard boot/bzImage\n    fi\nfi\nset -e\n
+pkg_postrm:kernel-image-bzimage: set -e\nset +e\nif [ -f "boot/bzImage" -o -L "boot/bzImage" ]; then\n    rm -f boot/bzImage  > /dev/null 2>&1\nfi\nset -e\n
+PKGSIZE:kernel-image-bzimage: 10059104

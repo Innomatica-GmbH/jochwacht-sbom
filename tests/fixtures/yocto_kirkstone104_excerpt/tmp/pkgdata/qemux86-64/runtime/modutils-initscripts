@@ -1,0 +1,19 @@
+PN: modutils-initscripts
+PV: 1.0
+PR: r7
+PKGV: 1.0
+PKGR: r7
+LICENSE: MIT
+DESCRIPTION: Initscript for auto-loading kernel modules on boot.
+SUMMARY: Initscript for auto-loading kernel modules on boot
+RRECOMMENDS:modutils-initscripts:  update-rc.d
+SECTION: base
+PKG:modutils-initscripts: modutils-initscripts
+FILES:modutils-initscripts: /usr/bin/* /usr/sbin/* /usr/libexec/* /usr/lib/lib*.so.*             /etc /com /var             /bin/* /sbin/*             /lib/*.so.*             /lib/udev /usr/lib/udev             /lib/udev /usr/lib/udev             /usr/share/modutils-initscripts /usr/lib/modutils-initscripts/*             /usr/share/pixmaps /usr/share/applications             /usr/share/idl /usr/share/omf /usr/share/sounds             /usr/lib/bonobo/servers
+FILES_INFO:modutils-initscripts: {"/etc/init.d/modutils.sh": 1362}
+pkg_postinst:modutils-initscripts: set -e\n\tif type systemctl >/dev/null 2>/dev/null; then\n\t\tif [ -n "$D" ]; then\n\t\t\tOPTS="--root=$D"\n\t\tfi\n\t\tsystemctl $OPTS mask modutils.service\n\tfi\nif true && type update-rc.d >/dev/null 2>/dev/null; then\n\tif [ -n "$D" ]; then\n\t\tOPT="-r $D"\n\telse\n\t\tOPT="-s"\n\tfi\n\tupdate-rc.d $OPT modutils.sh start 06 S .\nfi\n
+pkg_postrm:modutils-initscripts: #!/bin/sh\nset -e\nif true && type update-rc.d >/dev/null 2>/dev/null; then\n\tif [ -n "$D" ]; then\n\t\tOPT="-f -r $D"\n\telse\n\t\tOPT="-f"\n\tfi\n\tupdate-rc.d $OPT modutils.sh remove\nfi\n
+pkg_prerm:modutils-initscripts: #!/bin/sh\nset -e\nif true && [ -z "$D" -a -x "/etc/init.d/modutils.sh" ]; then\n\t/etc/init.d/modutils.sh stop || :\nfi\n
+FILERDEPENDSFLIST:modutils-initscripts: /etc/init.d/modutils.sh
+FILERDEPENDS:/etc/init.d/modutils.sh:modutils-initscripts:  /bin/sh
+PKGSIZE:modutils-initscripts: 1362

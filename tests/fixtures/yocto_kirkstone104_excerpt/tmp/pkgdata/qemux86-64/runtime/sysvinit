@@ -1,0 +1,45 @@
+PN: sysvinit
+PV: 3.01
+PR: r0
+PKGV: 3.01
+PKGR: r0
+LICENSE: GPL-2.0-or-later
+DESCRIPTION: This package is required to boot in most configurations.  It provides the /sbin/init program.  This is the first process started on boot, and the last process terminated before the system halts.
+SUMMARY: System-V like init
+RDEPENDS:sysvinit: base-passwd initd-functions sysvinit-inittab sysvinit-pidof update-alternatives-opkg glibc (>= 2.35)
+SECTION: base
+PKG:sysvinit: sysvinit
+FILES:sysvinit: /usr/bin/* /usr/sbin/* /usr/libexec/* /usr/lib/lib*.so.*             /etc /com /var             /bin/* /sbin/*             /lib/*.so.*             /lib/udev /usr/lib/udev             /lib/udev /usr/lib/udev             /usr/share/sysvinit /usr/lib/sysvinit/*             /usr/share/pixmaps /usr/share/applications             /usr/share/idl /usr/share/omf /usr/share/sounds             /usr/lib/bonobo/servers /sbin/* /bin/*
+FILES_INFO:sysvinit: {"/bin/mountpoint.sysvinit": 14384, "/etc/default/rcS": 1313, "/etc/default/volatiles/01_bootlogd": 36, "/etc/init.d/bootlogd": 1997, "/etc/init.d/rc": 4407, "/etc/init.d/rcS": 525, "/etc/init.d/stop-bootlogd": 8, "/etc/rc2.d/S99stop-bootlogd": 23, "/etc/rc3.d/S99stop-bootlogd": 23, "/etc/rc4.d/S99stop-bootlogd": 23, "/etc/rc5.d/S99stop-bootlogd": 23, "/etc/rcS.d/S07bootlogd": 18, "/sbin/bootlogd": 22816, "/sbin/fstab-decode": 14384, "/sbin/halt.sysvinit": 22600, "/sbin/init.sysvinit": 52128, "/sbin/poweroff.sysvinit": 13, "/sbin/reboot.sysvinit": 13, "/sbin/runlevel.sysvinit": 14384, "/sbin/shutdown.sysvinit": 30824, "/sbin/telinit": 4, "/usr/bin/last.sysvinit": 22600, "/usr/bin/lastb.sysvinit": 13, "/usr/bin/mesg.sysvinit": 14392, "/usr/bin/readbootlog": 14376, "/usr/bin/utmpdump.sysvinit": 14384, "/usr/bin/wall.sysvinit": 18480}
+pkg_postinst:sysvinit: #!/bin/sh\nset -e\n\tupdate-alternatives --install /sbin/init init /sbin/init.sysvinit 50\n\tupdate-alternatives --install /bin/mountpoint mountpoint /bin/mountpoint.sysvinit 20\n\tupdate-alternatives --install /sbin/halt halt /sbin/halt.sysvinit 200\n\tupdate-alternatives --install /sbin/reboot reboot /sbin/reboot.sysvinit 200\n\tupdate-alternatives --install /sbin/runlevel runlevel /sbin/runlevel.sysvinit 200\n\tupdate-alternatives --install /sbin/shutdown shutdown /sbin/shutdown.sysvinit 200\n\tupdate-alternatives --install /sbin/poweroff poweroff /sbin/poweroff.sysvinit 200\n\tupdate-alternatives --install /usr/bin/last last /usr/bin/last.sysvinit 200\n\tupdate-alternatives --install /usr/bin/lastb lastb /usr/bin/lastb.sysvinit 200\n\tupdate-alternatives --install /usr/bin/mesg mesg /usr/bin/mesg.sysvinit 200\n\tupdate-alternatives --install /usr/bin/utmpdump utmpdump /usr/bin/utmpdump.sysvinit 200\n\tupdate-alternatives --install /usr/bin/wall wall /usr/bin/wall.sysvinit 200\n
+pkg_prerm:sysvinit: #!/bin/sh\nset -e\n\tupdate-alternatives --remove  init /sbin/init.sysvinit\n\tupdate-alternatives --remove  mountpoint /bin/mountpoint.sysvinit\n\tupdate-alternatives --remove  halt /sbin/halt.sysvinit\n\tupdate-alternatives --remove  reboot /sbin/reboot.sysvinit\n\tupdate-alternatives --remove  runlevel /sbin/runlevel.sysvinit\n\tupdate-alternatives --remove  shutdown /sbin/shutdown.sysvinit\n\tupdate-alternatives --remove  poweroff /sbin/poweroff.sysvinit\n\tupdate-alternatives --remove  last /usr/bin/last.sysvinit\n\tupdate-alternatives --remove  lastb /usr/bin/lastb.sysvinit\n\tupdate-alternatives --remove  mesg /usr/bin/mesg.sysvinit\n\tupdate-alternatives --remove  utmpdump /usr/bin/utmpdump.sysvinit\n\tupdate-alternatives --remove  wall /usr/bin/wall.sysvinit\n
+FILERPROVIDESFLIST:sysvinit:  /sbin/init.sysvinit /bin/mountpoint.sysvinit /sbin/halt.sysvinit /sbin/reboot.sysvinit /sbin/runlevel.sysvinit /sbin/shutdown.sysvinit /sbin/poweroff.sysvinit /usr/bin/last.sysvinit /usr/bin/lastb.sysvinit /usr/bin/mesg.sysvinit /usr/bin/utmpdump.sysvinit /usr/bin/wall.sysvinit
+FILERPROVIDES:/bin/mountpoint.sysvinit:sysvinit:  /bin/mountpoint
+FILERPROVIDES:/sbin/halt.sysvinit:sysvinit:  /sbin/halt
+FILERPROVIDES:/sbin/init.sysvinit:sysvinit:  /sbin/init
+FILERPROVIDES:/sbin/poweroff.sysvinit:sysvinit:  /sbin/poweroff
+FILERPROVIDES:/sbin/reboot.sysvinit:sysvinit:  /sbin/reboot
+FILERPROVIDES:/sbin/runlevel.sysvinit:sysvinit:  /sbin/runlevel
+FILERPROVIDES:/sbin/shutdown.sysvinit:sysvinit:  /sbin/shutdown
+FILERPROVIDES:/usr/bin/last.sysvinit:sysvinit:  /usr/bin/last
+FILERPROVIDES:/usr/bin/lastb.sysvinit:sysvinit:  /usr/bin/lastb
+FILERPROVIDES:/usr/bin/mesg.sysvinit:sysvinit:  /usr/bin/mesg
+FILERPROVIDES:/usr/bin/utmpdump.sysvinit:sysvinit:  /usr/bin/utmpdump
+FILERPROVIDES:/usr/bin/wall.sysvinit:sysvinit:  /usr/bin/wall
+FILERDEPENDSFLIST:sysvinit: /bin/mountpoint.sysvinit /etc/init.d/bootlogd /etc/init.d/rc /etc/init.d/rcS /sbin/bootlogd /sbin/fstab-decode /sbin/halt.sysvinit /sbin/init.sysvinit /sbin/runlevel.sysvinit /sbin/shutdown.sysvinit /usr/bin/last.sysvinit /usr/bin/mesg.sysvinit /usr/bin/readbootlog /usr/bin/utmpdump.sysvinit /usr/bin/wall.sysvinit
+FILERDEPENDS:/bin/mountpoint.sysvinit:sysvinit:  libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/etc/init.d/bootlogd:sysvinit:  /bin/sh
+FILERDEPENDS:/etc/init.d/rc:sysvinit:  /bin/sh
+FILERDEPENDS:/etc/init.d/rcS:sysvinit:  /bin/sh
+FILERDEPENDS:/sbin/bootlogd:sysvinit:  libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.15)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/sbin/fstab-decode:sysvinit:  libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/sbin/halt.sysvinit:sysvinit:  libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/sbin/init.sysvinit:sysvinit:  libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.15)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.7)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/sbin/runlevel.sysvinit:sysvinit:  libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/sbin/shutdown.sysvinit:sysvinit:  libc.so.6(GLIBC_2.11)(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/usr/bin/last.sysvinit:sysvinit:  libc.so.6(GLIBC_2.3)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.7)(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/usr/bin/mesg.sysvinit:sysvinit:  libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/usr/bin/readbootlog:sysvinit:  libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/usr/bin/utmpdump.sysvinit:sysvinit:  libc.so.6(GLIBC_2.3)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+FILERDEPENDS:/usr/bin/wall.sysvinit:sysvinit:  libc.so.6(GLIBC_2.11)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.34)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6()(64bit) rtld(GNU_HASH)
+PKGSIZE:sysvinit: 264191
