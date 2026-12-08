@@ -35,6 +35,18 @@ EXCEPTIONS: dict[str, tuple[frozenset[str], str]] = {
         frozenset("\ufeff"),
         "a customer file as Visual Studio writes it: the UTF-8 byte order mark at the "
         "start is what the NuGet reader must cope with"),
+    "tests/fixtures/iot_e8765f2/src/Iot.Device.Bindings/Iot.Device.Bindings.csproj": (
+        frozenset("\ufeff"),
+        "a real project file as Visual Studio writes it, copied unchanged (#693): the "
+        "UTF-8 byte order mark at the start is what the NuGet reader must cope with"),
+    "tests/fixtures/polly_4384160/src/Polly.Core/Polly.Core.csproj": (
+        frozenset("\ufeff"),
+        "a real project file as Visual Studio writes it, copied unchanged (#693): the "
+        "UTF-8 byte order mark at the start is what the NuGet reader must cope with"),
+    "tests/fixtures/polly_4384160/test/Polly.Core.Tests/Polly.Core.Tests.csproj": (
+        frozenset("\ufeff"),
+        "a real project file as Visual Studio writes it, copied unchanged (#693): the "
+        "UTF-8 byte order mark at the start is what the NuGet reader must cope with"),
     "tests/fixtures/irremoteesp8266_1e2f0f3/LICENSE.txt": (
         frozenset("\x0c"),
         "the LGPL-2.1 text as the project ships it, copied unchanged (#537): its page "
