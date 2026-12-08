@@ -24,6 +24,7 @@ a name that is empty after stripping is not a component either.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -193,6 +194,8 @@ def is_suspect(
     name: str,
     version: str,
     ecosystem: str,
+    *,
+    db_known: Callable[[str], bool] | None = None,
 ) -> bool:
     """A parser false hit that must not enter the bill of materials.
 
@@ -217,6 +220,8 @@ def is_suspect(
         return True
     if _looks_like_library(name):
         return False
+    if db_known is not None and db_known(name):
+        return False  # OpenSSL / Boost / SDL — a real library the DB knows
     if name.isupper() and len(name) <= 5:
         return True  # DAG, SNF, TC — short acronym, DB-unknown
     if name.isalpha() and name[:1].isupper() and len(name) <= 12:
@@ -226,6 +231,8 @@ def is_suspect(
 
 def classify_components(
     deps: list[Dependency],
+    *,
+    db_known: Callable[[str], bool] | None = None,
 ) -> tuple[list[Dependency], list[str]]:
     """Split scanned deps into (components, suspect names).
 
@@ -236,6 +243,10 @@ def classify_components(
       named like a tool is part of the image (``IMAGE_ECOSYSTEMS``);
     - suspects are removed from the components and returned separately
       for the "nicht sicher erkannt" section.
+
+    ``db_known`` says whether a name is a library the caller knows (the
+    suite passes its knowledge base, ``classify_kdb.kdb_known``; the public
+    collector has none and passes nothing): such a name is no suspect.
 
     Returns ``(kept, suspect_names_sorted)``.
     """
@@ -249,7 +260,7 @@ def classify_components(
                 dep.scope = "excluded"
             kept.append(dep)
             continue
-        if is_suspect(dep.name, dep.version, dep.ecosystem, ):
+        if is_suspect(dep.name, dep.version, dep.ecosystem, db_known=db_known):
             if dep.name:
                 suspects.append(dep.name)
             continue
