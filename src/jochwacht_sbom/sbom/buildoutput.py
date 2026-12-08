@@ -104,7 +104,9 @@ def parse_buildroot_manifest_csv(path: Path) -> list[Dependency]:
     return deps
 
 
-def find_build_output(path: Path, *, max_depth: int = 5) -> tuple[list[Path], list[Path]]:
+def find_build_output(
+    path: Path, *, max_depth: int = tree.MAX_DEPTH,
+) -> tuple[list[Path], list[Path]]:
     """``(yocto image manifests, legal-info directories)`` under ``path``.
 
     Nothing whose resolved path lies outside ``path`` is taken: a manifest
@@ -114,10 +116,19 @@ def find_build_output(path: Path, *, max_depth: int = 5) -> tuple[list[Path], li
     manifests: list[Path] = []
     legal_dirs: list[Path] = []
     root = path.resolve()
+    seen: set[Path] = set()
 
     def _walk(current: Path, depth: int) -> None:
-        if depth > max_depth:
+        # #711: a folder reached twice through a link inside is read once;
+        # with the limit at MAX_DEPTH a link back up would read the tree again
+        # on every level
+        try:
+            here = current.resolve()
+        except (OSError, RuntimeError):
             return
+        if depth > max_depth or here in seen:
+            return
+        seen.add(here)
         for entry in tree.entries(current):
             if not _inside(entry, root):
                 continue
@@ -137,7 +148,7 @@ def find_build_output(path: Path, *, max_depth: int = 5) -> tuple[list[Path], li
     return manifests, legal_dirs
 
 
-def find_yocto_image_folders(path: Path, *, max_depth: int = 5) -> list[Path]:
+def find_yocto_image_folders(path: Path, *, max_depth: int = tree.MAX_DEPTH) -> list[Path]:
     """Yocto image folders (``<TMPDIR>/deploy/images/<machine>``) under *path*
     that hold a regular ``*.testdata.json``, with or without a manifest.
 
@@ -245,7 +256,7 @@ def stated_image_manifests(manifests: list[Path]) -> tuple[list[Path], list[str]
 
 
 def scan_build_output(
-    path: Path, *, max_depth: int = 5, warnings: list[str] | None = None,
+    path: Path, *, max_depth: int = tree.MAX_DEPTH, warnings: list[str] | None = None,
 ) -> tuple[list[Dependency], list[str]]:
     """Find and parse Yocto/Buildroot build output under ``path``.
 
