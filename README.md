@@ -58,7 +58,17 @@ version vcpkg installed, with `jochwacht:evidence:version`
 and the licence of the port's `vcpkg.spdx.json`; a port vcpkg did not
 install for your triplet (`"platform": "windows"` on Linux) is "not in the
 build". A library CMake found in vcpkg's install is that port, one row. A
-port your CMake files use only in tests is excluded. Every build
+port your CMake files use only in tests is excluded. A completed
+**configure** run (`config.log` of GNU Autoconf, `configure: exit 0`) says
+what configure found: found is in the build, with the version
+`pkg-config --modversion` gives for the search path the run had
+(`PKG_CONFIG_PATH`, `PKG_CONFIG_LIBDIR`), `jochwacht:evidence:version`
+`build/config.log: openssl (pkg-config --modversion)`; not found is "not in
+the build". The version is asked only on the machine the run was made on,
+only of the `pkg-config` on your PATH (a tool the log names is never run),
+and in a cross build only with `PKG_CONFIG_LIBDIR`, your sysroot; a run of
+another machine or a cross build also stops the tool from taking versions
+of this machine's packages. Every build
 folder inside the scanned folder is read; one elsewhere you name with
 `--build-dir` (its path never enters the bill):
 
