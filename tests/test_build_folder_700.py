@@ -29,7 +29,13 @@ def _bill(project: Path, tmp_path: Path, *args: str) -> tuple[bytes, str, int]:
     raw = re.sub(rb'"serialNumber": "urn:uuid:[0-9a-f-]+"',
                  b'"serialNumber": "urn:uuid:00000000-0000-0000-0000-000000000000"', raw)
     raw = re.sub(rb'"timestamp": "[^"]+"', b'"timestamp": "1970-01-01T00:00:00+00:00"', raw)
-    return raw, res.output, res.exit_code
+    return _tool_version(raw), res.output, res.exit_code
+
+
+def _tool_version(raw: bytes) -> bytes:
+    """The version of this tool in metadata.tools: what the bill says of the
+    project does not change with a release (0.23.0 wrote the saved bills)."""
+    return re.sub(rb'("name": "jochwacht-sbom",\s*"version": ")[^"]+"', rb'\g<1>0.0.0"', raw)
 
 
 @pytest.mark.parametrize("name", ["curaengine_2dcc3ec", "polly_4384160", "assimp_013cf2c"])
@@ -42,7 +48,7 @@ def test_without_a_build_folder_the_bill_is_byte_identical(
     shutil.copytree(FIX / name, project)
     raw, output, code = _bill(project, tmp_path)
     assert code == 0, output
-    assert raw == (BEFORE / f"{name}.cdx.json").read_bytes()
+    assert raw == _tool_version((BEFORE / f"{name}.cdx.json").read_bytes())
 
 
 def test_a_folder_without_a_build_file_is_refused(tmp_path: Path) -> None:
