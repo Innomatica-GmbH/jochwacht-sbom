@@ -13,7 +13,10 @@ Measured 08.12.2026 on libwebsockets 5154ecd (cmake 3.28.3):
   folder copied, or sources mounted elsewhere in CI, would match nothing:
   the paths are taken relative to the source folder the cache records
   (``CMAKE_HOME_DIRECTORY``) and placed onto the folder the sources are in
-  now (:func:`anchor`).
+  now (:func:`anchor`). They are read in the form CMake wrote them (``/...``
+  or ``C:/...``) on every platform: on Windows a Linux path has no drive and
+  counted as relative, nothing was placed, and every file was "not read".
+  A list that places nothing says nothing.
 - A cross build says so in ``CMakeFiles/<version>/CMakeSystem.cmake``:
   ``set(CMAKE_CROSSCOMPILING "TRUE")``. Then nothing of the machine the tool
   runs on describes the product: no host pkg-config, no host package.
@@ -24,7 +27,7 @@ Shared with the collector through ci/sync-twin.py: no suite-only code.
 from __future__ import annotations
 
 import re
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.file_limit import too_large
@@ -32,6 +35,12 @@ from jochwacht_sbom.core.file_limit import too_large
 _MAKE_DEPENDS = re.compile(r"set\(CMAKE_MAKEFILE_DEPENDS\s(.*?)\)", re.S)
 _NINJA_RERUN = re.compile(r"^build build\.ninja: RERUN_CMAKE \|(.*)$", re.M)
 _CROSS = re.compile(r'set\(CMAKE_CROSSCOMPILING\s+"?TRUE"?\)', re.I)
+_DRIVE = re.compile(r"^[A-Za-z]:[/\\]")
+
+
+def _written(path: str) -> PurePath:
+    """*path* in the form CMake wrote it, whatever the platform reading it."""
+    return PureWindowsPath(path) if _DRIVE.match(path) else PurePosixPath(path)
 
 
 def _text(path: Path) -> str:
@@ -82,15 +91,17 @@ def files_read(build: Path, home: str) -> tuple[set[str] | None, str]:
             return None, ""
         names, where = _ninja_paths(n.group(1).strip()), "build.ninja"
     read: set[str] = set()
-    base = Path(home)
+    base = _written(home)
     for name in names:
-        if not name or not Path(name).is_absolute():
+        path = _written(name)
+        if not name or not path.is_absolute() or type(path) is not type(base):
             continue   # CMake writes absolute paths; a relative one is not placed
         try:
-            read.add(Path(name).relative_to(base).as_posix())
+            read.add(path.relative_to(base).as_posix())
         except ValueError:
             continue
-    return read, where
+    # #703: a list placing nothing (not even the top CMakeLists.txt) says nothing
+    return (read, where) if read else (None, "")
 
 
 def anchor(build: Path, home: str, top: Path) -> Path:
