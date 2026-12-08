@@ -85,13 +85,13 @@ def _vendor_is_read_or_own(vendor: Path, parent: Path) -> bool:
                if tree.is_dir(board))
 
 
-def find_embedded(path: Path, *, max_depth: int = 5) -> list[str]:
+def find_embedded(path: Path, *, max_depth: int = tree.MAX_DEPTH) -> list[str]:
     """What *path* embeds without a package manager and this collector does
     not read, each as ``<kind> <place> (<what is missing>)``."""
     return _survey(path, max_depth)[0]
 
 
-def copied_components(path: Path, *, max_depth: int = 5) -> list[Any]:
+def copied_components(path: Path, *, max_depth: int = tree.MAX_DEPTH) -> list[Any]:
     """The copied libraries of the list in *path* as components (#476),
     with the version their files state."""
     from jochwacht_sbom.sbom import copied

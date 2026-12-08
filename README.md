@@ -498,7 +498,11 @@ is no longer offered; with `--send` they end with a message.
 Build outputs (`dist/`, `build/`, `node_modules/`, …) and hidden
 directories are never scanned. Project-specific excludes go into a
 committed `.jochwachtignore` at the project root — one glob pattern per
-line, `#` comments.
+line, `#` comments. The collector reads 32 folder levels below the
+scanned folder. A folder deeper than that is not read; it is named in
+the last line ("Bill incomplete") and in the bill as a
+`jochwacht:incomplete` property of `metadata`, with its path. That
+property stays in the local bill and is not sent.
 
 **Quality rules**: component identity is (name, version,
 ecosystem), for PlatformIO the purl — nested second versions of one package are kept as own rows

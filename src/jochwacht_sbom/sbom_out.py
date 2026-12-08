@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from jochwacht_sbom import __version__, properties
+from jochwacht_sbom.core import tree
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.sbom import cdx_files
 from jochwacht_sbom.sbom.licenses import cyclonedx_licenses
@@ -259,26 +260,34 @@ def build_cyclonedx(
             product["licenses"] = licences
     if release and release != version:
         product["properties"] = [{"name": "jochwacht:release-label", "value": release}]
+    metadata: dict[str, object] = {
+        "timestamp": datetime.now(tz=UTC).isoformat(timespec="seconds"),
+        # What this bill was read FROM: "build" = a configured build /
+        # resolved output, "design" = declarations only.
+        "lifecycles": [{"phase": lifecycle}],
+        "tools": {
+            "components": [{
+                "type": "application",
+                "name": "jochwacht-sbom",
+                "version": __version__,
+                "publisher": "Innomatica GmbH",
+            }],
+        },
+        "component": product,
+    }
+    if stats.too_deep:
+        # #711: a folder the walk did not read (deeper than tree.MAX_DEPTH):
+        # the bill says it is incomplete, with the folder (local bill only)
+        metadata["properties"] = [
+            {"name": properties.name("incomplete"),
+             "value": f"folder not read, deeper than {tree.MAX_DEPTH} levels: {folder}"}
+            for folder in stats.too_deep]
     return {
         "bomFormat": "CycloneDX",
         "specVersion": spec_version,
         "serialNumber": f"urn:uuid:{uuid.uuid4()}",
         "version": 1,
-        "metadata": {
-            "timestamp": datetime.now(tz=UTC).isoformat(timespec="seconds"),
-            # What this bill was read FROM: "build" = a configured build /
-            # resolved output, "design" = declarations only.
-            "lifecycles": [{"phase": lifecycle}],
-            "tools": {
-                "components": [{
-                    "type": "application",
-                    "name": "jochwacht-sbom",
-                    "version": __version__,
-                    "publisher": "Innomatica GmbH",
-                }],
-            },
-            "component": product,
-        },
+        "metadata": metadata,
         "components": _components_with_refs(
             components, creator_ok=spec_version not in ("1.5",)),
     }
@@ -373,6 +382,8 @@ def upload_doc(
     if kept_props:
         product_entry["properties"] = kept_props
     doc["metadata"]["component"] = product_entry
+    # #711: the folders not read are paths in the customer's folder: local only
+    doc["metadata"].pop("properties", None)
     for entry in doc["components"]:
         _patches_named_not_shown(entry)
     return doc
