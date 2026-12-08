@@ -33,6 +33,9 @@ class BuildFileDependency(BaseModel):
     in_build: bool = False
     version_evidence: str = ""
     not_in_build: str = ""
+    #: #703: why it is not in the build, when not "not found" (a branch the
+    #: cache switches off, a file the build did not read)
+    not_in_build_why: str = ""
 
 
 class BuildFileArtifact(BaseModel):
