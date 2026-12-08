@@ -38,8 +38,9 @@ NOT_IN_BUILD = "not-in-build"
 NOT_IN_BUILD_REASON = "not in the build"
 
 #: Files that make a folder a build folder this tool reads (S3-S6 add theirs):
-#: CMake's cache, Meson's introspection of a configured build (#701).
-BUILD_FILES = ("CMakeCache.txt", "meson-info/intro-dependencies.json")
+#: CMake's cache, Meson's introspection of a configured build (#701), the log
+#: of a configure run (#704).
+BUILD_FILES = ("CMakeCache.txt", "meson-info/intro-dependencies.json", "config.log")
 
 
 def not_in_build_reason(why: str) -> str:
