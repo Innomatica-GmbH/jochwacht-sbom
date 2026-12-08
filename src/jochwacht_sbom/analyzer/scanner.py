@@ -306,17 +306,22 @@ def _apply_cmake_conditions(
     Every tier (regex, tree-sitter, …) harvests ``find_package`` names flat.
     A call on a branch the configured build did not take (``CMakeCache.txt``
     decides ``PAHO_WITH_SSL=ON`` → no LibreSSL) must not survive here just
-    because a parser saw the source line (Befund 38/41). Names the cache
-    marks ``absent`` are dropped; an ``conditional`` alternative carries its
-    guard into ``context``. Done once, centrally, for all tiers.
+    because a parser saw the source line (Befund 38/41). #703: what the cache
+    marks ``absent``, and every dependency of a file the configured build did
+    not read, is listed as not in the build (it was dropped without a word);
+    a ``conditional`` alternative carries its guard into ``context``.
     """
-    from jochwacht_sbom.sbom.cmake_conditions import build_cmake_context, find_dependencies
+    from jochwacht_sbom.sbom.cmake_conditions import (
+        FindPackageHit,
+        build_cmake_context,
+        find_dependencies,
+    )
 
     if not any(d.ecosystem == "cmake" for d in deps):
         return deps
 
     ctx = build_cmake_context(project_path, extra_cache=extra_cache)
-    states: dict[tuple[str, str], tuple[str, str]] = {}
+    states: dict[tuple[str, str], FindPackageHit] = {}
     for source in {d.source_file for d in deps if d.ecosystem == "cmake" and d.source_file}:
         try:
             content = Path(source).read_text(encoding="utf-8", errors="replace")
@@ -327,17 +332,25 @@ def _apply_cmake_conditions(
         # A file under add_subdirectory(mbedtls) inherits its if(LWS_WITH_MBEDTLS)
         # guard, so its find_library calls resolve to absent when the cache is off.
         inherited = ctx.inherited_atoms(str(Path(source).parent.resolve()))
-        for hit in find_dependencies(content, ctx, inherited=inherited):
-            states[(source, hit.name)] = (hit.state, hit.condition)
+        for hit in find_dependencies(content, ctx, inherited=inherited,
+                                     source=Path(source)):
+            states[(source, hit.name)] = hit
 
-    kept: list[BuildFileDependency] = []
     for dep in deps:
-        if dep.ecosystem == "cmake":
-            state = states.get((dep.source_file, dep.name))
-            if state is not None:
-                if state[0] == "absent":
-                    continue  # the configured build did not take this branch
-                if state[0] == "conditional" and not dep.context:
-                    dep.context = state[1]
-        kept.append(dep)
-    return kept
+        if dep.ecosystem != "cmake":
+            continue
+        said = states.get((dep.source_file, dep.name))
+        if said is None and dep.source_file and ctx.unread(Path(dep.source_file)):
+            # not from a find_* command (FetchContent, include): the file decides
+            said = FindPackageHit(dep.name, "", "absent", "", ctx.UNREAD,
+                                  ", ".join(ctx.read_lists))
+        if said is None:
+            continue
+        if said.state == "absent":
+            # #703: listed, not in the build (S2), no longer dropped without a word
+            dep.not_in_build = said.evidence or ", ".join(ctx.cache_files)
+            dep.not_in_build_why = said.why or (
+                f"the configured build does not take this branch ({said.condition})")
+        elif said.state == "conditional" and not dep.context:
+            dep.context = said.condition
+    return deps

@@ -39,7 +39,7 @@ from jochwacht_sbom.sbom.classify import (
     is_invalid_name,
     strip_control_chars,
 )
-from jochwacht_sbom.sbom.cmake_build import meson_reconcile, pipeline_build_state
+from jochwacht_sbom.sbom.cmake_build import in_build_wins, meson_reconcile, pipeline_build_state
 from jochwacht_sbom.sbom.scanner import (
     COMPOSER_UNRESOLVED,
     GO_UNRESOLVED,
@@ -1086,7 +1086,7 @@ def collect_components(
     # Real components first, then the marked alternatives. The
     # component COUNT and the ecosystem list cover only real components; the
     # conditional ones are surfaced through stats.conditional.
-    real = _fold_library_targets(list(merged.values())) + build_comps + yocto_comps
+    real = in_build_wins(_fold_library_targets(list(merged.values())) + build_comps + yocto_comps)
     components = real + conditional_comps
     ecosystems = sorted({c.ecosystem for c in real if c.ecosystem})
 
@@ -1111,7 +1111,7 @@ def collect_components(
             d = _Dep(name=comp.name, version="", ecosystem=comp.ecosystem)
             _to_resolve.append(d)
             _by_key[(comp.name, comp.ecosystem)] = comp
-    if _to_resolve:
+    if _to_resolve and not cmake_ctx.cross:   # #703: a cross build asks this machine nothing
         resolve_system_libraries(_to_resolve)
         for d in _to_resolve:
             if d.version:
