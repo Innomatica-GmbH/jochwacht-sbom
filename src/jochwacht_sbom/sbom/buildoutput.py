@@ -83,6 +83,11 @@ def parse_buildroot_manifest_csv(path: Path) -> list[Dependency]:
     DEPENDENCIES WITH LICENSES. ``host-manifest.csv`` (build-host tooling)
     is deliberately not parsed: host tools never ship in the image.
     """
+    from jochwacht_sbom.sbom.build_release import buildroot_release, with_distro
+
+    # #731: the release in the head of buildroot.config, which make legal-info
+    # writes beside manifest.csv (build_release.py); none stated, none written
+    release, _ = buildroot_release([path.parent / "buildroot.config"])
     deps: list[Dependency] = []
     with path.open(encoding="utf-8", newline="") as fh:
         reader = csv.reader(fh)
@@ -99,7 +104,7 @@ def parse_buildroot_manifest_csv(path: Path) -> list[Dependency]:
             deps.append(Dependency(
                 name=name, version=version, ecosystem="buildroot",
                 license=license_id or None,
-                purl=_purl("buildroot", name, version),
+                purl=with_distro(_purl("buildroot", name, version), release),
             ))
     return deps
 

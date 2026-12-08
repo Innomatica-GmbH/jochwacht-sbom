@@ -31,9 +31,11 @@ def test_kirkstone_packages_carry_the_purl_of_their_recipe(tmp_path: Path, bill:
     b = bill(build / "tmp")
     assert b.exit_code == 0, b.output
     purls = _purls(b)
-    assert purls["libz1"] == "pkg:yocto/zlib@1.2.11"
-    assert purls["busybox-hwclock"] == purls["busybox"] == "pkg:yocto/busybox@1.35.0"
-    assert purls["libc6"] == "pkg:yocto/glibc@2.35"
+    # #731: with the release the build states (poky 4.0.35, kirkstone)
+    assert purls["libz1"] == "pkg:yocto/zlib@1.2.11?distro=yocto-4.0"
+    assert purls["busybox-hwclock"] == purls["busybox"] == (
+        "pkg:yocto/busybox@1.35.0?distro=yocto-4.0")
+    assert purls["libc6"] == "pkg:yocto/glibc@2.35?distro=yocto-4.0"
     assert len(purls) == 30 and all(purls.values())   # every package has its recipe
     valid_cyclonedx(b.doc)
 
