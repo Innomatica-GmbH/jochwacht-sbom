@@ -1,0 +1,606 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-000000000000",
+  "version": 1,
+  "metadata": {
+    "timestamp": "1970-01-01T00:00:00+00:00",
+    "lifecycles": [
+      {
+        "phase": "design"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "jochwacht-sbom",
+          "version": "0.23.0",
+          "publisher": "Innomatica GmbH"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "name": "p"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "MinVer",
+      "version": "8.0.0",
+      "purl": "pkg:nuget/MinVer@8.0.0",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Common.props"
+        }
+      ],
+      "bom-ref": "pkg:nuget/MinVer@8.0.0"
+    },
+    {
+      "type": "library",
+      "name": "FsCheck.Xunit.v3",
+      "version": "3.6.0",
+      "purl": "pkg:nuget/FsCheck.Xunit.v3@3.6.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        }
+      ],
+      "bom-ref": "pkg:nuget/FsCheck.Xunit.v3@3.6.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Extensions.TimeProvider.Testing",
+      "version": "11.0.1",
+      "purl": "pkg:nuget/Microsoft.Extensions.TimeProvider.Testing@11.0.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Extensions.TimeProvider.Testing@11.0.1"
+    },
+    {
+      "type": "library",
+      "name": "Polly.Contrib.WaitAndRetry",
+      "version": "1.1.1",
+      "purl": "pkg:nuget/Polly.Contrib.WaitAndRetry@1.1.1",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Polly.Contrib.WaitAndRetry@1.1.1"
+    },
+    {
+      "type": "library",
+      "name": "GitHubActionsTestLogger",
+      "version": "3.0.6",
+      "purl": "pkg:nuget/GitHubActionsTestLogger@3.0.6",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/GitHubActionsTestLogger@3.0.6"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Testing.Extensions.CodeCoverage",
+      "version": "18.12.0",
+      "purl": "pkg:nuget/Microsoft.Testing.Extensions.CodeCoverage@18.12.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Testing.Extensions.CodeCoverage@18.12.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Testing.Platform",
+      "version": "2.5.3",
+      "purl": "pkg:nuget/Microsoft.Testing.Platform@2.5.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Testing.Platform@2.5.3"
+    },
+    {
+      "type": "library",
+      "name": "NSubstitute",
+      "version": "6.2.0",
+      "purl": "pkg:nuget/NSubstitute@6.2.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/NSubstitute@6.2.0"
+    },
+    {
+      "type": "library",
+      "name": "Shouldly",
+      "version": "4.3.0",
+      "purl": "pkg:nuget/Shouldly@4.3.0",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Shouldly@4.3.0"
+    },
+    {
+      "type": "library",
+      "name": "xunit.v3.mtp-v2",
+      "version": "4.0.3",
+      "purl": "pkg:nuget/xunit.v3.mtp-v2@4.0.3",
+      "scope": "excluded",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Test.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/xunit.v3.mtp-v2@4.0.3"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.AsyncInterfaces",
+      "version": "6.0.0",
+      "purl": "pkg:nuget/Microsoft.Bcl.AsyncInterfaces@6.0.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'netcoreapp3.1'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.AsyncInterfaces@6.0.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.TimeProvider",
+      "version": "8.0.0",
+      "purl": "pkg:nuget/Microsoft.Bcl.TimeProvider@8.0.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net8.0')) and none of: $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net9.0')); $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net10.0')); $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net11.0'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.TimeProvider@8.0.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.TimeProvider",
+      "version": "9.0.0",
+      "purl": "pkg:nuget/Microsoft.Bcl.TimeProvider@9.0.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net8.0')) and $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net9.0'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.TimeProvider@9.0.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.TimeProvider",
+      "version": "10.0.0",
+      "purl": "pkg:nuget/Microsoft.Bcl.TimeProvider@10.0.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net8.0')) and $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net10.0'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.TimeProvider@10.0.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.TimeProvider",
+      "version": "11.0.0",
+      "purl": "pkg:nuget/Microsoft.Bcl.TimeProvider@11.0.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net8.0')) and $([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net11.0'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.TimeProvider@11.0.0"
+    },
+    {
+      "type": "library",
+      "name": "System.Threading.Tasks.Extensions",
+      "version": "4.5.4",
+      "purl": "pkg:nuget/System.Threading.Tasks.Extensions@4.5.4",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'netcoreapp3.1'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/System.Threading.Tasks.Extensions@4.5.4"
+    },
+    {
+      "type": "library",
+      "name": "System.ValueTuple",
+      "version": "4.5.0",
+      "purl": "pkg:nuget/System.ValueTuple@4.5.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: $([MSBuild]::GetTargetFrameworkIdentifier('$(TargetFramework)')) == '.NETFramework'"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/System.ValueTuple@4.5.0"
+    },
+    {
+      "type": "library",
+      "name": "System.ComponentModel.Annotations",
+      "version": "4.5.0",
+      "purl": "pkg:nuget/System.ComponentModel.Annotations@4.5.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'netcoreapp3.1'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        }
+      ],
+      "bom-ref": "pkg:nuget/System.ComponentModel.Annotations@4.5.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.CodeAnalysis.BannedApiAnalyzers",
+      "version": "5.6.0",
+      "purl": "pkg:nuget/Microsoft.CodeAnalysis.BannedApiAnalyzers@5.6.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild:  '$(SKIP_POLLY_ANALYZERS)' == ''"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Analyzers.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.CodeAnalysis.BannedApiAnalyzers@5.6.0"
+    },
+    {
+      "type": "library",
+      "name": "SonarAnalyzer.CSharp",
+      "version": "10.37.0.15768",
+      "purl": "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild:  '$(SKIP_POLLY_ANALYZERS)' == ''"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Analyzers.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/SonarAnalyzer.CSharp@10.37.0.15768"
+    },
+    {
+      "type": "library",
+      "name": "StyleCop.Analyzers",
+      "version": "1.2.0-beta.556",
+      "purl": "pkg:nuget/StyleCop.Analyzers@1.2.0-beta.556",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild:  '$(SKIP_POLLY_ANALYZERS)' == ''"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Analyzers.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/StyleCop.Analyzers@1.2.0-beta.556"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.CodeAnalysis.PublicApiAnalyzers",
+      "version": "5.6.0",
+      "purl": "pkg:nuget/Microsoft.CodeAnalysis.PublicApiAnalyzers@5.6.0",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild:  '$(UsePublicApiAnalyzers)' != 'false'"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:msbuild-file",
+          "value": "eng/Library.targets"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.CodeAnalysis.PublicApiAnalyzers@5.6.0"
+    },
+    {
+      "type": "library",
+      "name": "Microsoft.Bcl.TimeProvider",
+      "version": "8.0.1",
+      "purl": "pkg:nuget/Microsoft.Bcl.TimeProvider@8.0.1",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: !$([MSBuild]::IsTargetFrameworkCompatible($(TargetFramework), 'net9.0'))"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        }
+      ],
+      "bom-ref": "pkg:nuget/Microsoft.Bcl.TimeProvider@8.0.1"
+    },
+    {
+      "type": "library",
+      "name": "System.Memory",
+      "version": "4.6.3",
+      "purl": "pkg:nuget/System.Memory@4.6.3",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:condition",
+          "value": "MSBuild: '$([MSBuild]::GetTargetFrameworkIdentifier(`$(TargetFramework)`))' == '.NETFramework'"
+        },
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "nuget"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "conditional"
+        },
+        {
+          "name": "jochwacht:excluded-folder",
+          "value": "test"
+        }
+      ],
+      "bom-ref": "pkg:nuget/System.Memory@4.6.3"
+    }
+  ]
+}

@@ -1,0 +1,183 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-000000000000",
+  "version": 1,
+  "metadata": {
+    "timestamp": "1970-01-01T00:00:00+00:00",
+    "lifecycles": [
+      {
+        "phase": "design"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "jochwacht-sbom",
+          "version": "0.23.0",
+          "publisher": "Innomatica GmbH"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "name": "p"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "pugixml",
+      "purl": "pkg:generic/pugixml",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/pugixml"
+    },
+    {
+      "type": "library",
+      "name": "utf8cpp",
+      "purl": "pkg:generic/utf8cpp",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/utf8cpp"
+    },
+    {
+      "type": "library",
+      "name": "minizip",
+      "purl": "pkg:generic/minizip",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/minizip"
+    },
+    {
+      "type": "library",
+      "name": "zip",
+      "purl": "pkg:generic/zip",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/zip"
+    },
+    {
+      "type": "library",
+      "name": "openddlparser",
+      "purl": "pkg:generic/openddlparser",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/openddlparser"
+    },
+    {
+      "type": "library",
+      "name": "RapidJSON",
+      "purl": "pkg:generic/RapidJSON",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/RapidJSON"
+    },
+    {
+      "type": "library",
+      "name": "stb",
+      "purl": "pkg:generic/stb",
+      "scope": "required",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "manifest"
+        }
+      ],
+      "bom-ref": "pkg:generic/stb"
+    },
+    {
+      "type": "library",
+      "name": "android_jniiosystem",
+      "purl": "pkg:generic/android_jniiosystem",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "regex-cmake"
+        }
+      ],
+      "bom-ref": "pkg:generic/android_jniiosystem"
+    },
+    {
+      "type": "library",
+      "name": "ibstdc++",
+      "purl": "pkg:generic/ibstdc++",
+      "scope": "optional",
+      "properties": [
+        {
+          "name": "jochwacht:ecosystem",
+          "value": "cmake"
+        },
+        {
+          "name": "jochwacht:detected-by",
+          "value": "regex-cmake"
+        }
+      ],
+      "bom-ref": "pkg:generic/ibstdc++"
+    }
+  ]
+}
