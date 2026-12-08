@@ -59,6 +59,7 @@ def unread(deps: list[Any], ctx: CMakeContext, path: Path) -> list[Any]:
         for dep in deps:
             dep.scope, dep.scope_reason = "excluded", not_in_build_reason(ctx.UNREAD)
             dep.properties[NOT_IN_BUILD] = ", ".join(ctx.read_lists)
+            dep.properties.pop("not-resolved-reason", None)   # #541: decided now
     return deps
 
 
