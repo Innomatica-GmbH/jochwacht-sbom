@@ -510,6 +510,14 @@ you exactly what it looks for and where.
 This collector is open source so that you can verify that nothing leaves
 your machine.
 
+### Versions in C/C++ builds: stated, never guessed
+
+A component gets a version only where the project states one. A requirement
+is not a version: `find_package(X 1.2)`, `PKG_CHECK_MODULES(X >= 1.2)` and a
+`Cargo.toml` requirement without `Cargo.lock` (`serde = "1.0"` means `^1.0`
+to Cargo; only `=1.0.197` names one version) stay the declared range
+(`jochwacht:declared-range`), the version open.
+
 ## When the tool fails: the diagnosis file
 
 A defect in jochwacht-sbom must not be a silent gap in your bill, and it
