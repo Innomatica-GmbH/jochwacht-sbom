@@ -69,7 +69,7 @@ def test_two_repositories_make_one_bill(bill: Any) -> None:
 @pytest.mark.story(606)
 def test_without_release_no_bill(bill: Any) -> None:
     run = bill(_tree("JW_STORY_PAHO_C_TAG"), str(_tree("JW_STORY_PAHO_CPP_TAG")),
-               env={"JOCHWACHT_RELEASE": "", "JOCHWACHT_VERSION": ""})
+               env={"JOCHWACHT_RELEASE": "", "JOCHWACHT_VERSION": "", "JOCHWACHT_BRANCH": ""})
     assert run.exit_code == 1
     assert run.doc == {}
     assert "Several repositories make one product version: name it with --release" \
