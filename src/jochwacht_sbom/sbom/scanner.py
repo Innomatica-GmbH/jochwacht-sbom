@@ -2772,10 +2772,6 @@ def scan_alire_lock(path: Path) -> list[Dependency]:
 
 #: MSBuild project files that may carry ``<PackageReference>`` (SDK style).
 _MSBUILD_PROJECT_SUFFIXES = (".csproj", ".fsproj", ".vbproj")
-#: Central Package Management: ``<PackageVersion Include= Version=>`` lives
-#: in the nearest Directory.Packages.props above the project.
-_NUGET_CPM_FILE = "Directory.Packages.props"
-_NUGET_CPM_MAX_UP = 8
 #: NuGet version syntax — a bare version is a FLOOR (``>=``), brackets are
 #: intervals, ``*`` floats, ``$(...)`` is an MSBuild property.
 _NUGET_INTERVAL = re.compile(r"^\s*([\[(])\s*([^,\])\s]*)\s*(?:,\s*([^\])\s]*)\s*)?([\])])\s*$")
@@ -2881,72 +2877,40 @@ def nuget_version_fields(raw: str) -> tuple[str, str]:
     return "", text
 
 
-def _central_package_versions(start: Path) -> dict[str, str]:
-    """``PackageVersion`` entries of the nearest Directory.Packages.props."""
-    current = start
-    for _ in range(_NUGET_CPM_MAX_UP):
-        props = current / _NUGET_CPM_FILE
-        if props.is_file():
-            versions: dict[str, str] = {}
-            try:
-                root = xmlsafe.parse(props).getroot()   # no DOCTYPE, no entities
-            except (ParseError, OSError) as exc:
-                _not_understood(props, exc)
-                return versions
-            for el in root.iter():
-                if _msbuild_tag(el) == "PackageVersion" and el.get("Include"):
-                    versions[el.get("Include", "").lower()] = el.get("Version", "") or ""
-            return versions
-        if current.parent == current:
-            break
-        current = current.parent
-    return {}
+def scan_msbuild_project(path: Path, root: Path | None = None) -> list[Dependency]:
+    """``<PackageReference>`` of a .csproj/.fsproj/.vbproj as MSBuild evaluates
+    it inside *root* (#693, :mod:`.msbuild_eval`): with Directory.Build.props
+    and .targets and their imports, versions through properties those files
+    set, or from Directory.Packages.props. Declared references: floors; a
+    range, floating or open property version stays ``declared_range`` with
+    the reason. :func:`prefer_locked` lets a packages.lock.json win."""
+    from jochwacht_sbom.sbom.msbuild_eval import OPEN_REASON, MSBuildProject
 
-
-def scan_msbuild_project(path: Path) -> list[Dependency]:
-    """Parse ``<PackageReference>`` from a .csproj/.fsproj/.vbproj or a
-    Directory.Build.props — declared references, i.e. manifest floors.
-
-    Version comes from the ``Version`` attribute, a ``<Version>`` child, a
-    ``VersionOverride``, or Central Package Management
-    (Directory.Packages.props). ``Update=`` items only edit references
-    declared elsewhere and add nothing. A range, floating or property
-    version is kept as ``declared_range`` with an empty version.
-    Where a packages.lock.json exists, :func:`prefer_locked` drops these
-    floors in favour of the resolved versions.
-    """
-    deps: list[Dependency] = []
+    if too_large(path):
+        return []
     try:
-        root = xmlsafe.parse(path).getroot()   # no DOCTYPE, no entities
+        xmlsafe.parse(path)                    # no DOCTYPE, no entities
     except (ParseError, OSError) as exc:
         _not_understood(path, exc)
-        return deps
-    central: dict[str, str] | None = None
-    for el in root.iter():
-        if _msbuild_tag(el) not in ("PackageReference", "GlobalPackageReference"):
-            continue
-        name = (el.get("Include") or "").strip()
-        if not name:
-            continue
-        raw = (el.get("VersionOverride") or el.get("Version") or "").strip()
-        if not raw:
-            for child in el:
-                if _msbuild_tag(child) == "Version" and child.text:
-                    raw = child.text.strip()
-                    break
-        if not raw:
-            if central is None:
-                central = _central_package_versions(path.parent)
-            raw = central.get(name.lower(), "")
-        version, declared_range = nuget_version_fields(raw)
-        deps.append(Dependency(
-            name=name,
-            version=version,
-            ecosystem="nuget",
-            purl=_make_purl("nuget", name, version),
-            source_kind="manifest",
-            declared_range=declared_range,
-        ))
+        return []
+    project = MSBuildProject(path, root)
+    for where in dict.fromkeys(w for w, _ in project.not_followed):   # one line per file
+        tree.note_not_understood(where, "; ".join(y for w, y in project.not_followed if w == where))
+    deps: list[Dependency] = []
+    for ref in project.references():
+        version, declared_range = nuget_version_fields(ref.raw)
+        dep = Dependency(name=ref.name, version=version, ecosystem="nuget",
+                         purl=_make_purl("nuget", ref.name, version),
+                         source_kind="manifest", declared_range=declared_range)
+        if not version and (m := re.search(r"\$\(([\w.-]+)\)", ref.raw)):
+            dep.properties["not-resolved-reason"] = OPEN_REASON.format(what=m.group(0))
+        if ref.via and version:
+            dep.properties["version-source"] = f"MSBuild property {ref.via}"
+        if ref.source != project.relative(path):
+            dep.properties["msbuild-file"] = ref.source
+        if ref.condition:
+            dep.scope, dep.condition = "optional", f"MSBuild: {ref.condition}"
+        deps.append(dep)
     logger.info("Found %d dependencies in %s", len(deps), path)
     return deps
 
@@ -3276,11 +3240,11 @@ _SCANNERS: dict[str, tuple[str, type[object] | None]] = {
     "alire.lock": ("alire_lock", None),
     # NuGet / .NET:
     # the lockfile is the resolved truth, packages.config the classic
-    # installed set, Directory.Build.props a solution-wide manifest.
-    # *.csproj/*.fsproj/*.vbproj are matched by suffix in scan_directory.
+    # installed set. *.csproj/*.fsproj/*.vbproj are matched by suffix in
+    # scan_directory; Directory.Build.props/.targets are read through each
+    # project, as MSBuild imports them (#693).
     "packages.lock.json": ("packages_lock_json", None),
     "packages.config": ("packages_config", None),
-    "Directory.Build.props": ("msbuild_project", None),
 }
 
 def _firmware(reader: str) -> Callable[..., list[Dependency]]:
@@ -3535,7 +3499,7 @@ def scan_directory(
                     read_files.append(project_file)
                 all_deps.extend(_read_with(
                     "msbuild_project", f"*{suffix}", scan_msbuild_project, project_file,
-                ))
+                    root=tree_root))
 
     # #525: recipes and packages of image build systems, as declared
     from jochwacht_sbom.sbom import recipes
