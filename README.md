@@ -147,7 +147,9 @@ bill", with the file and the reason; the run never calls an empty result
 folder `requirements/` is read; `-r FILE` is followed as pip does, inside
 the scanned folder. A file named as development material (`dev.txt`,
 `requirements-test.txt`, `requirements_test_pre_commit.txt`) gives excluded
-components when a production one stands beside it. The run names every
+components when production stands beside it: a requirements file not named
+so, or the dependencies `pyproject.toml` (`[project].dependencies`, Poetry),
+`setup.cfg` or `setup.py` (`install_requires`) state. The run names every
 requirements file it read with its number ("requirements_all.txt (1196)");
 a line in `.jochwachtignore` leaves one out. A constraints file
 (`requirements-constraints.txt`, or a file only a `-c` names) pins
@@ -509,6 +511,33 @@ you exactly what it looks for and where.
 
 This collector is open source so that you can verify that nothing leaves
 your machine.
+
+### Versions in C/C++ builds: stated, never guessed
+
+A component gets a version only where the project states one. A requirement
+is not a version: `find_package(X 1.2)`, `PKG_CHECK_MODULES(X >= 1.2)` and a
+`Cargo.toml` requirement without `Cargo.lock` (`serde = "1.0"` means `^1.0`
+to Cargo; only `=1.0.197` names one version) stay the declared range
+(`jochwacht:declared-range`), the version open.
+
+- **FetchContent / ExternalProject** in `CMakeLists.txt` and every `*.cmake`:
+  the version is the tag in `GIT_TAG` or the version in the `URL` archive name,
+  also through a variable the project sets exactly once to a literal
+  (protobuf: `GIT_TAG "${abseil-cpp-version}"` with
+  `set(abseil-cpp-version "20250814.1")`). A variable set twice, an
+  `option()`, a `CACHE` entry (`-D` overrides it) or a branch gives no version.
+- **Conan recipes** (`conanfile.py`, read without running it): literal
+  requirements, and the entries of `conandata.yml` a recipe loops over
+  (`for req in self.conan_data["requirements"]: self.requires(req)`), with the
+  condition around the loop. A range stays a range.
+- **Meson wraps** (`subprojects/*.wrap`) are a fallback: Meson builds one only
+  when the system lacks the dependency, and which one was built is not in the
+  files. A wrap therefore never sets the version. It is noted on the
+  component that the wrap provides, under the exact name in `[provide]` or
+  the wrap's own name, as `jochwacht:fallback-version` (a `[wrap-file]`, or a
+  `[wrap-git]` at a release `x.y.z`), `jochwacht:fallback-commit` or
+  `jochwacht:fallback-revision` (a branch such as `main`, no version), plus
+  `jochwacht:fallback-source`. A name that two wraps provide gets none.
 
 ## When the tool fails: the diagnosis file
 
