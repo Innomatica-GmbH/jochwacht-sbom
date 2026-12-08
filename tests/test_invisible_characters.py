@@ -39,6 +39,10 @@ EXCEPTIONS: dict[str, tuple[frozenset[str], str]] = {
         frozenset("\x0c"),
         "the LGPL-2.1 text as the project ships it, copied unchanged (#537): its page "
         "breaks are form feeds"),
+    "tests/fixtures/gtk_f8e4d91/COPYING": (
+        frozenset("\x0c"),
+        "GTK's LGPL-2.1 text as the project ships it, copied unchanged (#698): its page "
+        "breaks are form feeds"),
 }
 
 
