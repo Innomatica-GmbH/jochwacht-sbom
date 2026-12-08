@@ -204,8 +204,8 @@ _stdout = SafeConsole(soft_wrap=True)
 @click.option("--url", default="", hidden=True,
               help="Gone with the free report; the address is JOCHWACHT_API_URL.")
 @click.option("--build-dir", type=click.Path(exists=True, file_okay=False, path_type=Path),
-              default=None, help="The build folder to read (CMakeCache.txt), also outside "
-              "PATH; its path never enters the bill. Default: every build folder inside PATH.")
+              default=None, help="The build folder to read (CMakeCache.txt, meson-info), also "
+              "outside PATH; its path never enters the bill. Default: every one inside PATH.")
 def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     path: Path,
     send: bool,
@@ -451,7 +451,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         sys.exit(2)
     components, stats = collect_components(
         path, with_tools=with_tools, include_declared_metadata=not no_declared_metadata,
-        target_envs=target_envs, build_cache=build_cache)
+        target_envs=target_envs, build_cache=build_cache, build_dir=build_dir)
     if not label:
         # Without --release/--branch, and so without --send (Ivan, 07.12.2026):
         # the version the content states (the one git tag on HEAD, else the

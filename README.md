@@ -41,8 +41,12 @@ configured CMake build resolved names where it came from:
 (`build/CMakeCache.txt: _OPENSSL_VERSION`). A component your sources name
 but your build switched off (paho.mqtt.c built with OpenSSL: LibreSSL) is
 listed as excluded, "not in the build", with `jochwacht:not-in-build`; it is
-no gap. Every build folder inside the scanned folder is read; one elsewhere
-you name with `--build-dir` (its path never enters the bill):
+no gap. A configured **Meson** build (`meson-info/`) decides the same way:
+a dependency it found carries the version it found
+(`build/meson-info/intro-dependencies.json: freetype2`), one it did not
+find is "not in the build". Every build folder inside the scanned folder is
+read; one elsewhere you name with `--build-dir` (its path never enters the
+bill):
 
 ```bash
 jochwacht-sbom . --build-dir ../out/build
