@@ -2,3 +2,5 @@
 tests/fixtures/bills_before_700/*.json -text
 # #703: real CMake build folders, read line by line as written; no conversion
 tests/fixtures/libwebsockets_5154ecd*/** -text
+# #702: a real vcpkg build folder (status, .list, CMakeCache), read as written
+tests/fixtures/mosquitto_6e68a2b_vcpkg/** -text
