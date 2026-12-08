@@ -680,6 +680,7 @@ def collect_components(
     max_depth: int = tree.MAX_DEPTH,
     include_declared_metadata: bool = True,
     target_envs: list[TargetEnv] | None = None,
+    build_cache: Path | None = None,   # #700: CMakeCache.txt of --build-dir
 ) -> tuple[list[CheckComponent], CheckStats]:
     """Collect deduplicated dependency metadata from a project directory.
 
@@ -724,7 +725,7 @@ def collect_components(
     from jochwacht_sbom.sbom.classify import is_build_tool
     from jochwacht_sbom.sbom.cmake_conditions import build_cmake_context
 
-    cmake_ctx = build_cmake_context(path)
+    cmake_ctx = build_cmake_context(path, extra_cache=build_cache)
 
     def _is_tooling(name: str) -> bool:
         return is_build_tool(name) or name in cmake_ctx.program_modules
@@ -786,7 +787,7 @@ def collect_components(
     from jochwacht_sbom.embedded import copied_components
 
     for dep in chain(scan_directory_recursive(
-        path, max_depth=max_depth, target_envs=target_envs,
+        path, max_depth=max_depth, target_envs=target_envs, cmake_extra_cache=build_cache,
         read_files=manifest_files, skip_dirs=br_sources,
     ), copied_components(path, max_depth=max_depth)):   # #476: copied libraries
         # Control-char hygiene FIRST (Befund 15 — a scanner once read colored
@@ -931,7 +932,7 @@ def collect_components(
     # off-by-default alternative's guard into context. run_pipeline does not
     # do this itself, so the collector must (the suite does it in
     # analyze_with_pipeline).
-    pipeline_deps = _apply_cmake_conditions(pipeline_deps, path)
+    pipeline_deps = _apply_cmake_conditions(pipeline_deps, path, extra_cache=build_cache)
     # Cross-path match stays fuzzy (a build file writes
     # `GStreamer_video` for what the lockfile calls `gstreamer`);
     # only the identity key above is exact.
@@ -1100,10 +1101,10 @@ def collect_components(
     _to_resolve: list[_Dep] = []
     _by_key: dict[tuple[str, str], CheckComponent] = {}
     for comp in real:
-        # #476: a copy in the tree or a submodule is not the library the
-        # machine has installed (a copied sqlite3.c without its header took
-        # the host's 3.45.1)
-        if {"copied-source", "git-submodule-path"} & set(comp.properties or {}):
+        # #476: a copy in the tree or a submodule is not the library the machine has
+        # installed (a copied sqlite3.c without its header took the host's 3.45.1);
+        # #700: nor is what the build did not take (an absent OpenSSL took 3.0.13)
+        if {"copied-source", "git-submodule-path", "not-in-build"} & set(comp.properties or {}):
             continue
         if comp.ecosystem in ("cmake", "make", "meson", "autotools",
                               "configure", "generic") and not comp.version:
@@ -1119,9 +1120,7 @@ def collect_components(
     # Lifecycle mirrors the suite: a configured build (cache) or
     # resolved output (lockfile / build output) is "build" provenance; only
     # declarations is "design"; nothing found stays "".
-    from jochwacht_sbom.sbom.cmake_conditions import build_cmake_context
-
-    has_cache = build_cmake_context(path).has_cache
+    has_cache = cmake_ctx.has_cache
     resolved = any(
         c.source_type in ("lockfile", "build-output", "declared") for c in real
     )

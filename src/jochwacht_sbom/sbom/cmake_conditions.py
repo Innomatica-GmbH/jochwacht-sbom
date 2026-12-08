@@ -96,6 +96,12 @@ class CMakeContext:
     cache: dict[str, str] = field(default_factory=dict)
     #: True when at least one CMakeCache.txt was found — the build is decided.
     has_cache: bool = False
+    #: #700: cache variable → the file it was read from (relative to the
+    #: scanned folder; ``<--build-dir>/CMakeCache.txt`` for one given outside
+    #: it), so a version names its evidence.
+    cache_origin: dict[str, str] = field(default_factory=dict)
+    #: #700: the CMakeCache.txt files read, in that form, in reading order.
+    cache_files: list[str] = field(default_factory=list)
     #: Find modules in the project tree that only locate a PROGRAM
     #: (find_program, no find_library/find_path/pkg_check): their
     #: find_package() names are tooling, never product components
@@ -150,14 +156,23 @@ _SO_VERSION = re.compile(r"\.so\.(\d+(?:\.\d+)*)")
 
 
 def version_from_cache(name: str, ctx: CMakeContext) -> str:
-    """Best resolved version for a configured ``find_package(NAME)`` package.
+    """Best resolved version for a configured ``find_package(NAME)`` package
+    (:func:`version_evidence_from_cache` without the evidence)."""
+    return version_evidence_from_cache(name, ctx)[0]
+
+
+def version_evidence_from_cache(name: str, ctx: CMakeContext) -> tuple[str, str]:
+    """``(version, evidence)`` for a configured ``find_package(NAME)`` package;
+    the evidence is the file and the variable the version was read from
+    (``build/CMakeCache.txt: FIND_PACKAGE_MESSAGE_DETAILS_OpenSSL``, #700).
 
     The configured build already found the library; its version is a fact of
     the build machine recorded in the cache. Sources, in order of
     trust: an explicit ``<NAME>_VERSION`` variable, the pkg-config
     ``_<NAME>_VERSION``, CMake's own ``FIND_PACKAGE_MESSAGE_DETAILS_<Name>``
     record, and last the resolved library path (``libcrypto.so.3.0.2``).
-    Empty when even the build does not know — an honest unknown, not a guess.
+    ``("", "")`` when even the build does not know — an honest unknown, not a
+    guess.
     """
     base = name.upper()
     for key in (f"{base}_VERSION", f"{base}_VERSION_STRING", f"_{base}_VERSION"):
@@ -165,21 +180,27 @@ def version_from_cache(name: str, ctx: CMakeContext) -> str:
         if raw:
             m = _VERSION_IN.match(raw) or _VERSION_IN.search(raw)
             if m:
-                return m.group(1)
-    detail = ctx.cache.get(f"FIND_PACKAGE_MESSAGE_DETAILS_{name}", "")
+                return m.group(1), _evidence(ctx, key)
+    detail_key = f"FIND_PACKAGE_MESSAGE_DETAILS_{name}"
+    detail = ctx.cache.get(detail_key, "")
     if detail:
         # Format: ``[lib][include][flags][v3.0.13()]`` — take the v-token.
         m = re.search(r"\[v?(\d+(?:\.\d+)+)", detail)
         if m:
-            return m.group(1)
+            return m.group(1), _evidence(ctx, detail_key)
     # Resolved library FILEPATH → version in the .so name, if any.
     for key, val in ctx.cache.items():
         ku = key.upper()
         if ku.startswith(base) and ("LIBRARY" in ku or "LIBRARIES" in ku):
             m = _SO_VERSION.search(val)
             if m:
-                return m.group(1)
-    return ""
+                return m.group(1), _evidence(ctx, key)
+    return "", ""
+
+
+def _evidence(ctx: CMakeContext, key: str) -> str:
+    origin = ctx.cache_origin.get(key, "CMakeCache.txt")
+    return f"{origin}: {key}"
 
 
 # --- Command tokenizer (balanced parentheses) ---------------------------------
@@ -599,7 +620,10 @@ def _parse_options(content: str, into: dict[str, bool]) -> None:
         into.setdefault(name, default)
 
 
-def _load_cache(path: Path, into: dict[str, str]) -> None:
+def _load_cache(path: Path, into: dict[str, str],
+                origin: dict[str, str] | None = None, label: str = "") -> None:
+    """The variables of a CMakeCache.txt into *into*; with *origin*, each
+    variable's file as *label* (#700)."""
     if too_large(path):
         # a 65 MiB CMakeCache.txt was read whole
         note_skipped(path)
@@ -612,6 +636,8 @@ def _load_cache(path: Path, into: dict[str, str]) -> None:
         m = _CACHE_LINE.match(line)
         if m:
             into[m.group(1)] = m.group(2).strip()
+            if origin is not None:
+                origin[m.group(1)] = label
 
 
 #: Directories not walked when collecting options (mirror the scanner).
@@ -667,7 +693,9 @@ def build_cmake_context(
         cache_file = current / "CMakeCache.txt"
         if tree.is_file(cache_file) and tree.inside(cache_file, top):
             if tree.readable(cache_file):
-                _load_cache(cache_file, ctx.cache)
+                label = cache_file.relative_to(root).as_posix()
+                _load_cache(cache_file, ctx.cache, ctx.cache_origin, label)
+                ctx.cache_files.append(label)
                 ctx.has_cache = True
             return
         for entry in tree.entries(current):
@@ -712,8 +740,16 @@ def build_cmake_context(
     _walk(root, 0)
     if extra_cache is not None and extra_cache.is_file():
         # A configuration produced OUTSIDE the tree (init --scan --configure
-        # writes into a temp dir, Increment 4) — the build is decided by it.
-        _load_cache(extra_cache, ctx.cache)
+        # writes into a temp dir, Increment 4; #700: --build-dir) — the build
+        # is decided by it. Named relative to the scanned folder when inside
+        # it; a folder outside is never named by its path.
+        try:
+            label = extra_cache.resolve().relative_to(top).as_posix()
+        except ValueError:
+            label = "<--build-dir>/CMakeCache.txt"
+        if label not in ctx.cache_files:
+            _load_cache(extra_cache, ctx.cache, ctx.cache_origin, label)
+            ctx.cache_files.append(label)
         ctx.has_cache = True
     if ctx.options or ctx.cache:
         logger.info(
