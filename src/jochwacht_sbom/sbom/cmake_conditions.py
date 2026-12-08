@@ -128,7 +128,9 @@ class CMakeContext:
         cache: the files it read (placed onto the sources under *top*) and
         whether it is a cross build."""
         from jochwacht_sbom.sbom.cmake_build_dir import anchor, files_read, is_cross
+        from jochwacht_sbom.sbom.vcpkg_build import note_cmake_build
 
+        note_cmake_build(folder, label, top)    # #702: what vcpkg installed for it
         home = self.cache.get("CMAKE_HOME_DIRECTORY", "")
         read, where = files_read(folder, home) if home else (None, "")
         self.cross = self.cross or is_cross(folder)

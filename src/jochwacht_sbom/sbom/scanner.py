@@ -1122,113 +1122,13 @@ def scan_pipfile_lock(path: Path) -> list[Dependency]:
     return deps
 
 
-#: The version fields of a vcpkg override (one of them is set).
-_VCPKG_VERSION_KEYS = ("version", "version-semver", "version-date", "version-string")
-
-
-#: vcpkg features that build the tests (#497): their dependencies ship nothing
-_VCPKG_TEST_FEATURES = frozenset({"test", "tests"})
-
-
 def scan_vcpkg_json(path: Path) -> list[Dependency]:
-    """Parse a vcpkg.json manifest."""
-    deps: list[Dependency] = []
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as exc:
-        _not_understood(path, exc)
-        return deps
+    """Parse a vcpkg.json manifest — :mod:`jochwacht_sbom.sbom.vcpkg_manifest`;
+    what vcpkg installed for the build decides its ports (#702)."""
+    from jochwacht_sbom.sbom.vcpkg_build import apply
+    from jochwacht_sbom.sbom.vcpkg_manifest import read_vcpkg_json
 
-    if not isinstance(data, dict):
-        # A JSON file whose top level is not an object is not this manifest:
-        # measured on grpc (16.09.2026), examples/node/package.json holds a
-        # STRING ("these examples have moved"). json.loads succeeds, and the
-        # reader then crashed with AttributeError on data.get. Say it in the
-        # same words as a parse failure, so it is visible, and carry on.
-        _not_understood(path, f"top level is {type(data).__name__}, not an object")
-        return deps
-
-    # "overrides" pin a version for the whole graph and win over "version>="
-    # (vcpkg's versioning rules); the port version is the port's own revision,
-    # never part of the upstream version (#355: "1.0.1f#3" matched nothing).
-    overrides: dict[str, tuple[str, str]] = {}
-    raw_overrides = data.get("overrides", [])
-    for entry in raw_overrides if isinstance(raw_overrides, list) else []:
-        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
-            continue
-        version = next((str(entry[k]) for k in _VCPKG_VERSION_KEYS
-                        if isinstance(entry.get(k), (str, int))), "")
-        port = entry.get("port-version")
-        if version:
-            overrides[entry["name"]] = (version, str(port) if isinstance(port, int) else "")
-
-    def component(name: str, minimum: str) -> Dependency:
-        if name in overrides:
-            version, port = overrides[name]
-            return Dependency(
-                name=name, version=version, ecosystem="vcpkg",
-                purl=_make_purl("vcpkg", name, version),
-                properties={"vcpkg-port-version": port} if port else {})
-        # "version>=" is a floor, not the version that is built: the baseline
-        # decides that, and without vcpkg's install it is unknown.
-        return Dependency(name=name, version="", ecosystem="vcpkg",
-                          purl=f"pkg:vcpkg/{name}",
-                          declared_range=f">={minimum}" if minimum else "")
-
-    def entries(raw: object) -> list[tuple[str, str]]:
-        out = []
-        for entry in raw if isinstance(raw, list) else []:
-            if isinstance(entry, str):
-                out.append((entry, ""))
-            elif isinstance(entry, dict) and isinstance(entry.get("name"), str):
-                out.append((entry["name"], str(entry.get("version>=", "") or "")))
-        return out
-
-    listed: set[str] = set()
-    for name, minimum in entries(data.get("dependencies", [])):
-        if name and name not in listed:
-            listed.add(name)
-            deps.append(component(name, minimum))
-    # #497: the dependencies of a feature (vowpal_wabbit "tests": gtest,
-    # "lda": boost-math) were not read. A feature on by default
-    # (default-features) is built: its dependencies are required. Any other
-    # is built only when asked for: optional, with the feature as the
-    # condition. A direct dependency wins; a feature naming the port itself
-    # (to switch on another of its features) is no dependency.
-    own = data.get("name")
-    raw_default = data.get("default-features", [])
-    default = {f if isinstance(f, str) else f.get("name") for f in
-               (raw_default if isinstance(raw_default, list) else [])
-               if isinstance(f, (str, dict))}
-    raw_features = data.get("features", {})
-    features = raw_features if isinstance(raw_features, dict) else {}
-    for feature in sorted(features, key=lambda f: (f not in default, f)):
-        body = features[feature]
-        for name, minimum in entries(body.get("dependencies") if isinstance(body, dict) else []):
-            if not name or name in listed or name == own:
-                continue
-            listed.add(name)
-            dep = component(name, minimum)
-            dep.properties["vcpkg-feature"] = feature
-            if feature.lower() in _VCPKG_TEST_FEATURES:
-                # #497: a feature for the tests ships nothing
-                dep.scope = "excluded"
-                dep.scope_reason = (f"vcpkg.json feature {feature}: "
-                                    "needed for tests only, not shipped")
-            elif feature not in default:
-                dep.scope = "optional"
-                dep.condition = f"vcpkg.json: feature {feature}"
-            deps.append(dep)
-    # An override of a port that is no direct dependency pins it wherever the
-    # graph pulls it in; whether it does is not proven without vcpkg itself.
-    for name in sorted(set(overrides) - listed):
-        dep = component(name, "")
-        dep.scope = "optional"
-        dep.properties["vcpkg-pinned-by"] = "overrides (not a direct dependency)"
-        deps.append(dep)
-
-    logger.info("Found %d dependencies in %s", len(deps), path)
-    return deps
+    return apply(read_vcpkg_json(path), path, lambda n, v: _make_purl("vcpkg", n, v), Dependency)
 
 
 def scan_cmake_fetches(path: Path, root: Path | None = None,
@@ -1258,6 +1158,8 @@ def scan_cmake(
     ctx = cmake_ctx if cmake_ctx is not None else build_cmake_context(path.parent)
     from jochwacht_sbom.sbom.classify import is_build_tool
     from jochwacht_sbom.sbom.cmake_build import not_in_build_fields, unread, version_evidence
+    from jochwacht_sbom.sbom.vcpkg_build import port_entry
+    from jochwacht_sbom.sbom.vcpkg_files import FROM_CMAKE, port_of
 
     # Each declaration read up to its own ")" (shared reader): version from
     # GIT_TAG or the URL archive; #703: in a file the build did not read, none
@@ -1284,6 +1186,11 @@ def scan_cmake(
             # never confirmed; optional in the generated SBOM.
             condition = hit.condition
             scope = "optional"
+        elif ctx.has_cache and (port := port_of(hit.name, ctx.cache)):
+            # #702: found in what vcpkg installed, so it is that port
+            deps.append(port_entry(*port, lambda n, v: _make_purl("vcpkg", n, v),
+                                   Dependency, scope=scope, source_kind=FROM_CMAKE))
+            continue
         elif ctx.has_cache:
             # The build is CONFIGURED — the branch was decided by the cache, so
             # this is a build-provenance component even when the cache carries
@@ -4032,8 +3939,11 @@ def scan_directory_recursive(
     _walk(path, 0)
 
     # Manifest floors lose against resolved versions across the whole tree,
-    # then deduplicate across all directories.
-    all_deps = prefer_locked(all_deps)
+    # then deduplicate across all directories; where the build uses a vcpkg
+    # port decides its scope (#702)
+    from jochwacht_sbom.sbom.vcpkg_files import used_where
+
+    all_deps = used_where(prefer_locked(all_deps))
     unique = merge_same(all_deps)
 
     # Every component carries a scope (Befund 81, nachgezogen aus der Suite).
