@@ -632,7 +632,7 @@ MAX_CMAKE_FILE = MAX_BUILD_FILE
 
 
 def build_cmake_context(
-    root: Path, *, max_depth: int = 5, extra_cache: Path | None = None,
+    root: Path, *, max_depth: int = tree.MAX_DEPTH, extra_cache: Path | None = None,
 ) -> CMakeContext:
     """Collect option defaults and cache values across the whole project.
 

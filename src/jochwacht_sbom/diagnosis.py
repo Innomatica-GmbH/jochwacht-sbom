@@ -276,7 +276,7 @@ def write_report(report: dict[str, object], *, near: Path) -> Path:
         return Path(name)
 
 
-def find_unsupported_markers(path: Path, *, max_depth: int = 5,
+def find_unsupported_markers(path: Path, *, max_depth: int | None = None,
                              markers: dict[str, tuple[str, ...]] | None = None,
                              ) -> dict[str, int]:
     """Count marker files of build systems we do not read, by OUR label.
@@ -310,6 +310,7 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5,
 
     from jochwacht_sbom.core import tree
 
+    limit = tree.MAX_DEPTH if max_depth is None else max_depth   # #711
     top = path.resolve()
     seen: set[Path] = set()
 
@@ -330,7 +331,7 @@ def find_unsupported_markers(path: Path, *, max_depth: int = 5,
             label = _label(entry)
             if label is not None:
                 counts[label] = counts.get(label, 0) + 1
-            if not tree.is_dir(entry) or depth >= max_depth:
+            if not tree.is_dir(entry) or depth >= limit:
                 continue
             if name.startswith(".") or name in DEFAULT_EXCLUDE_DIRS:
                 continue

@@ -3906,7 +3906,7 @@ def is_test_material_part(part: str) -> bool:
 
 
 def scan_directory_recursive(
-    path: Path, *, max_depth: int = 5, cmake_extra_cache: Path | None = None,
+    path: Path, *, max_depth: int = tree.MAX_DEPTH, cmake_extra_cache: Path | None = None,
     target_envs: list[TargetEnv] | None = None,
     read_files: list[Path] | None = None,
     skip_dirs: tuple[Path, ...] = (),
@@ -3925,7 +3925,7 @@ def scan_directory_recursive(
 
     Args:
         path: Root directory to scan.
-        max_depth: Maximum directory depth to recurse into.
+        max_depth: Directory depth to recurse into; deeper is named (#711).
         skip_dirs: Directories neither scanned nor entered (the source of an
             in-tree Buildroot build: its own tooling is not the product).
 
@@ -3996,9 +3996,6 @@ def scan_directory_recursive(
                     dep.properties.setdefault("excluded-folder", sub_folder)
         all_deps.extend(found)
 
-        if depth >= max_depth:
-            return
-
         # Recurse into subdirectories
         for entry in tree.entries(current):
             # A linked directory that resolves outside the tree is not
@@ -4026,6 +4023,9 @@ def scan_directory_recursive(
                 rel = name
             if _is_ignored(rel, name, ignore_patterns):
                 logger.info("Skipping %s (.jochwachtignore)", rel)
+                continue
+            if depth >= max_depth:
+                tree.note_too_deep(rel)     # #711: named, not left out silently
                 continue
             _walk(entry, depth + 1)
 

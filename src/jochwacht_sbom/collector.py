@@ -434,8 +434,8 @@ def _drop_placeholder(dep: Any) -> None:
 
 
 def _not_understood_files(root: Path) -> list[str]:
-    """#300: the files no reader understood, relative to the scanned folder,
-    each with its reason; control characters removed (a file's text)."""
+    """#300: the files no reader understood, relative, with the reason, control characters
+    removed; #711: the folders too deep."""
     out: list[str] = []
     for where, why in tree.not_understood():
         try:
@@ -443,7 +443,8 @@ def _not_understood_files(root: Path) -> list[str]:
         except ValueError:
             shown = where.name
         out.append(strip_control_chars(f"{shown} ({why})" if why else shown))
-    return out
+    return out + [strip_control_chars(f"{d}/ (deeper than {tree.MAX_DEPTH} levels, not read)")
+                  for d in tree.too_deep()]
 
 
 def _root_package_json(path: Path) -> list[str]:
@@ -469,9 +470,8 @@ def _root_package_json(path: Path) -> list[str]:
 
 
 def _build_links_outside(path: Path, *, max_depth: int) -> list[str]:
-    """Build parts under *path* that are links out of it (sicherheit-2 on
-    31735f7, Y1): the finders do not follow them, so the build fell away
-    without a word. Named here; never read. The walk is find_build_output's."""
+    """Build parts under *path* that are links out of it (sicherheit-2 on 31735f7, Y1): the
+    finders do not follow them; named here, never read. The walk is find_build_output's."""
     root = path.resolve()
     found: list[str] = []
 
@@ -669,7 +669,7 @@ def collect_components(
     path: Path,
     *,
     with_tools: bool = False,
-    max_depth: int = 5,
+    max_depth: int = tree.MAX_DEPTH,
     include_declared_metadata: bool = True,
     target_envs: list[TargetEnv] | None = None,
 ) -> tuple[list[CheckComponent], CheckStats]:
@@ -694,11 +694,10 @@ def collect_components(
     file_limit.reset_skipped()           # this run's oversized files, each once
     tree.reset_unreadable()              # and those without permission (#327)
 
-    # Path 1: lockfiles / manifests — these win on conflict (they carry
-    # pinned versions), so they are inserted first. Manifest-constraint
-    # floors already lost against resolved versions inside
-    # scan_directory_recursive (prefer_locked); the survivors are labelled
-    # honestly — a ">=" floor is not a lockfile fact.
+    # Path 1: lockfiles / manifests — these win on conflict (they carry pinned versions), so
+    # they are inserted first. Manifest-constraint floors already lost against resolved versions
+    # in scan_directory_recursive (prefer_locked); the survivors are labelled honestly — a ">="
+    # floor is not a lockfile fact.
     # Identity of a component is (name, version, ecosystem) — never the
     # name alone: npm regularly nests two versions of one package, and
     # the older nested one is often the vulnerable one (order
@@ -1167,6 +1166,7 @@ def collect_components(
         version_managed=tree.version_managed(),
         pom_parents_unread=tree.pom_parents_unread(),
         links_outside=tree.links_outside(),
+        too_deep=tree.too_deep(),
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,
         root_identity=_root_package_json(path),

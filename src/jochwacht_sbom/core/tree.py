@@ -75,6 +75,37 @@ def reset_unreadable() -> None:
     _LOCK_UNSCOPED.clear()
     _VERSION_MANAGED.clear()
     _POM_PARENTS_UNREAD.clear()
+    _TOO_DEEP.clear()
+
+
+#: How many folder levels below the scanned folder a walk reads (#711). It
+#: was 5, and what lay deeper was left out without a word: dotnet/iot lost
+#: five projects. Measured 08.12.2026 on 82 real repositories: the deepest
+#: folder is 12 levels down, reading 30 levels took no longer than 5. Every
+#: walk skips a folder it has already read (links inside), so the limit is
+#: no loop guard, only a bound; what it cuts off is named (:func:`too_deep`).
+MAX_DEPTH = 32
+
+#: Folders below MAX_DEPTH, relative to the scanned folder, not read.
+_TOO_DEEP: set[str] = set()
+
+
+def note_too_deep(relative: str) -> None:
+    """Record a folder (relative to the scanned folder) as not read: it lies
+    deeper than the walk's limit."""
+    if relative not in _TOO_DEEP:
+        _TOO_DEEP.add(relative)
+        logger.warning("Not read (deeper than %d folder levels): %s", MAX_DEPTH, relative)
+
+
+def too_deep() -> list[str]:
+    return sorted(_TOO_DEEP)
+
+
+def reset_too_deep() -> None:
+    """Forget the folders noted as too deep (the collector resets them with
+    :func:`reset_unreadable`)."""
+    _TOO_DEEP.clear()
 
 
 #: Resolved path → (path as given, why) of a file a reader could not

@@ -77,17 +77,19 @@ BUILD_FILE_PATTERNS: list[tuple[str, str]] = [
 
 def collect_build_files(
     path: Path,
-    max_depth: int = 5,
+    max_depth: int | None = None,
 ) -> list[tuple[Path, str]]:
     """Collect build files from a project directory.
 
     Args:
         path: Root directory to scan.
-        max_depth: Maximum directory depth to search.
+        max_depth: Maximum directory depth to search; :data:`tree.MAX_DEPTH`
+            by default. A build file deeper is noted as not read (#711).
 
     Returns:
         List of (file_path, file_type) tuples.
     """
+    from jochwacht_sbom.core import tree
     from jochwacht_sbom.core.file_limit import note_skipped, too_large
     from jochwacht_sbom.sbom.scanner import (
         DEFAULT_EXCLUDE_DIRS,
@@ -98,6 +100,7 @@ def collect_build_files(
     found: list[tuple[Path, str]] = []
     seen_paths: set[Path] = set()
     ignore_patterns = load_ignore_patterns(path)
+    limit = tree.MAX_DEPTH if max_depth is None else max_depth
 
     import re as _re
 
@@ -106,8 +109,6 @@ def collect_build_files(
     # and would inject dozens of phantom find_package hits. The
     # cache itself is read separately as the source of truth; the tree is not
     # a dependency source. Skip everything beneath such a directory.
-    from jochwacht_sbom.core import tree
-
     tree_top = path.resolve()
     build_trees = {
         cache.parent.resolve()
@@ -149,12 +150,9 @@ def collect_build_files(
             if file_type == "cmake" and _re.fullmatch(r"Find.+\.cmake", match.name):
                 continue
 
-            # Check depth
             try:
                 relative = match.relative_to(path)
             except ValueError:
-                continue
-            if len(relative.parts) > max_depth:
                 continue
 
             # Skip build outputs (dist/staging copies of the source tree
@@ -172,6 +170,11 @@ def collect_build_files(
                 for i in range(len(parent_parts))
             ):
                 logger.info("Skipping %s (.jochwachtignore)", relative)
+                continue
+            # #711: deeper than the limit is not read, and said so (the
+            # folder at the limit, as the walk of the scanner names it)
+            if len(relative.parts) > limit:
+                tree.note_too_deep("/".join(relative.parts[:limit]))
                 continue
 
             resolved = match.resolve()
