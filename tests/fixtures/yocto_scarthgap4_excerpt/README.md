@@ -7,9 +7,13 @@ Archive: jochwacht-eval/yocto-baum-scarthgap-4.tar.zst, sha256 verified.
 
 Two exceptions, both excerpts and not inventions:
 
-- `deploy/images/qemux86-64/*.testdata.json` holds 15 of the image's testdata
-  keys, values unchanged (the full file is the whole datastore, 209 KB). The
-  undated name is a symlink to the dated file, as in the build. The image
+- `deploy/images/qemux86-64/*.testdata.json` holds 19 of the image's testdata
+  keys, values unchanged (the full file is the whole datastore, 209 KB), in
+  the excerpt's own layout (`json.dumps(indent=1, sort_keys=True)`, which gives
+  the earlier 15-key file byte for byte; the build indents by 4). Among them
+  the four that state the release (#731): `DISTRO` "poky", `DISTRO_CODENAME`
+  "scarthgap", `DISTRO_VERSION` "5.0.21", `LAYERSERIES_CORENAMES`
+  "scarthgap". The undated name is a symlink to the dated file, as in the build. The image
   manifest is complete and unchanged (dated file plus symlink).
 - `deploy/images/qemux86-64/<IMAGE_NAME>.tar.bz2` is a smaller tar of the same
   name holding 9 members of the real rootfs tar (18 MB): `bin`, `etc`, `lib`,
@@ -23,7 +27,7 @@ sha256 of every file:
 ```
 93e77baa1a5dc8b9cc98d789b3639ad08ccaf9ddb753f1bd84d53d8459f24581  tmp/deploy/images/qemux86-64/core-image-minimal-qemux86-64.rootfs-20261113162618.manifest
 f74636cf2fc23bb39337fbf2d91f402b3cf07bb6cb203612775025e6bab094bc  tmp/deploy/images/qemux86-64/core-image-minimal-qemux86-64.rootfs-20261113162618.tar.bz2
-82a5577b5cde80c69d5f10c8e16346508b4651a10c0c97be55f9cf7b81b29ad0  tmp/deploy/images/qemux86-64/core-image-minimal-qemux86-64.rootfs-20261113162618.testdata.json
+7e296354d39617b98c44777d5de52b08625c21773ff5393f35abe99b2f784723  tmp/deploy/images/qemux86-64/core-image-minimal-qemux86-64.rootfs-20261113162618.testdata.json
 f693b638da97469f09095b702b56db8e5f6158d00007f758216511201c1f22cc  tmp/deploy/rpm/core2_64/libattr1-2.5.1-r0.core2_64.rpm
 f2e47e53f22f3a708872b54670e4027df2fdeb50dc5c9b8bf80a02df7ef94945  tmp/deploy/rpm/core2_64/libedit0-20230828+3.1-r1.core2_64.rpm
 2a0894c9ba6fd3e0ee86cfded591224e963a54af568e24389e92affe8c294c86  tmp/deploy/rpm/noarch/netbase-6.4-r0.noarch.rpm

@@ -528,7 +528,14 @@ jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --send --yes               
   counts. The purl of a Yocto package names the recipe it was built from,
   read from the build's pkgdata: `libz1` is `pkg:yocto/zlib@1.2.11`.
   Without pkgdata, or for a package pkgdata does not name, there is no
-  purl; the run counts those packages with the reason,
+  purl; the run counts those packages with the reason. The purl names the
+  release the build states, as the service's ecosystems do:
+  `pkg:yocto/zlib@1.2.11?distro=yocto-4.0` (the image's testdata.json:
+  Poky's `DISTRO_VERSION`, else oe-core's `LAYERSERIES_CORENAMES`),
+  `pkg:buildroot/busybox@1.37.0?distro=buildroot-2025.08` (the head of the
+  `.config`, `# Buildroot 2025.08.2 Configuration`). A build that states no
+  release, one with two releases, or a Buildroot development version: no
+  distro, and the run says so,
 - **Yocto layers, Buildroot external trees, OpenWrt packages, declared**:
   without build output their own recipes and packages are named
   with scope `optional` and the `jochwacht:not-resolved-reason` that the
