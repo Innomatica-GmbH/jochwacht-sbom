@@ -78,9 +78,11 @@ jochwacht-sbom . --build-dir ../out/build
 
 Without a build folder the bill is the same as before.
 
-What the build folder adds, measured with this version on two real
-projects, the same sources once without and once with their build folder
-(tests/stories/test_story_705.py):
+What the build folder adds, measured with this version on the real
+excerpts of two projects in tests/fixtures (their build files and build
+folder), the same sources once without and once with the build folder
+(tests/stories/test_story_705.py). On the full mosquitto tree, after the
+build: 14 in the product, 4 without a version, 8 stated, 4 not in the build.
 
 | Project | Build | Without the build folder | After the build |
 |---|---|---|---|
