@@ -37,8 +37,9 @@ NOT_IN_BUILD = "not-in-build"
 #: The start of the scope reason of such a component.
 NOT_IN_BUILD_REASON = "not in the build"
 
-#: Files that make a folder a build folder this tool reads (S3-S6 add theirs).
-BUILD_FILES = ("CMakeCache.txt",)
+#: Files that make a folder a build folder this tool reads (S3-S6 add theirs):
+#: CMake's cache, Meson's introspection of a configured build (#701).
+BUILD_FILES = ("CMakeCache.txt", "meson-info/intro-dependencies.json")
 
 
 def not_in_build_reason(why: str) -> str:
@@ -57,8 +58,9 @@ def build_files_in(folder: Path) -> list[Path]:
 
 
 def cmake_cache(folder: Path | None) -> tuple[Path | None, str]:
-    """``(CMakeCache.txt, "")`` of a build folder given with ``--build-dir``,
-    or ``(None, why)`` when it is not one this tool reads."""
+    """``(CMakeCache.txt, "")`` of a build folder given with ``--build-dir``;
+    ``(None, "")`` for one of another build system (Meson), ``(None, why)``
+    when it is not one this tool reads."""
     if folder is None:
         return None, ""
     if not folder.is_dir():
@@ -67,7 +69,7 @@ def cmake_cache(folder: Path | None) -> tuple[Path | None, str]:
     if not files:
         return None, ("--build-dir holds no build file this tool reads ("
                       + ", ".join(BUILD_FILES) + ")")
-    return files[0], ""
+    return (files[0] if files[0].name == "CMakeCache.txt" else None), ""
 
 
 __all__ = ["BUILD_FILES", "EVIDENCE_VERSION", "NOT_IN_BUILD", "NOT_IN_BUILD_REASON",

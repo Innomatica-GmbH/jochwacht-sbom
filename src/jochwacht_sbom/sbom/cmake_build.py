@@ -1,4 +1,4 @@
-"""What a configured CMake build states, written the collector's way (#700).
+"""What a configured build states, written the collector's way (#700, #701).
 
 The suite carries the same facts in fields of its Dependency; the collector
 in ``properties`` (``jochwacht:<key>``). The rules and the words are the
@@ -14,8 +14,12 @@ from jochwacht_sbom.sbom.build_folder import (
     NOT_IN_BUILD,
     not_in_build_reason,
 )
+from jochwacht_sbom.sbom.meson_build import NOT_FOUND
+from jochwacht_sbom.sbom.meson_build import reconcile as meson_reconcile
 
 if TYPE_CHECKING:
+    from jochwacht_sbom.analyzer.models import BuildFileDependency
+    from jochwacht_sbom.payload import CheckComponent
     from jochwacht_sbom.sbom.cmake_conditions import CMakeContext, FindPackageHit
 
 
@@ -41,4 +45,20 @@ def version_evidence(version: str, evidence: str) -> dict[str, str]:
     return {EVIDENCE_VERSION: evidence} if version and evidence else {}
 
 
-__all__ = ["not_in_build_fields", "version_evidence"]
+def pipeline_build_state(comp: CheckComponent, pdep: BuildFileDependency) -> None:
+    """A pipeline entry a configured build decided (#701, meson_build.py):
+    found → in the build ("required"), with the evidence of its version; not
+    found → excluded, not in the build. Test material keeps its reason."""
+    if comp.scope == "excluded":
+        return
+    if pdep.not_in_build:
+        comp.scope = "excluded"
+        comp.scope_reason = not_in_build_reason(NOT_FOUND)
+        comp.properties[NOT_IN_BUILD] = pdep.not_in_build
+    elif pdep.in_build:
+        comp.scope = "required"
+        comp.properties.update(version_evidence(comp.version, pdep.version_evidence))
+
+
+__all__ = ["meson_reconcile", "not_in_build_fields", "pipeline_build_state",
+           "version_evidence"]
