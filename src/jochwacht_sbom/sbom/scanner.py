@@ -1255,16 +1255,16 @@ def scan_cmake(
         logger.warning("Failed to read %s: %s", path, exc)
         return deps
 
-    # Each declaration read up to its own ")" (shared reader, as in the
-    # suite): version from GIT_TAG or the URL archive; a branch is none.
-    deps.extend(CMakeFetches.declared(content, root))
-
     ctx = cmake_ctx if cmake_ctx is not None else build_cmake_context(path.parent)
     from jochwacht_sbom.sbom.classify import is_build_tool
-    from jochwacht_sbom.sbom.cmake_build import not_in_build_fields, version_evidence
+    from jochwacht_sbom.sbom.cmake_build import not_in_build_fields, unread, version_evidence
 
-    for hit in find_packages(content, ctx):
-        if hit.state == "absent":   # #700: the configured build does not take it
+    # Each declaration read up to its own ")" (shared reader): version from
+    # GIT_TAG or the URL archive; #703: in a file the build did not read, none
+    deps.extend(unread(CMakeFetches.declared(content, root), ctx, path))
+
+    for hit in find_packages(content, ctx, source=path):
+        if hit.state == "absent":   # #700, #703: the configured build does not take it
             deps.append(Dependency(**not_in_build_fields(hit, ctx)))
             continue
         # find_package(X 1.2) declares a MINIMUM, not the linked version (#475:
