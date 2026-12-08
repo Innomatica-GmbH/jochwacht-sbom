@@ -113,9 +113,13 @@ class TestMsbuildProject:
         assert by["log4net"].version == "3.0.3" and by["log4net"].source_kind == "manifest"
         assert by["Microsoft.NetCore.Analyzers"].version == "3.3.2"
         assert by["MQTTnet"].purl == "pkg:nuget/MQTTnet@4.3.7.1207"
-        # <PackageReference Update=…> edits an imported item, declares nothing
-        assert "Microsoft.SourceLink.GitHub" not in by
-        assert len(deps) == 4
+        # #693: MSBuild imports the Directory.Build.props beside it; its
+        # SourceLink 1.0.0 is changed by the project's <PackageReference
+        # Update=… Version="8.0.0"> (an Update declares nothing of its own)
+        link = by["Microsoft.SourceLink.GitHub"]
+        assert link.version == "8.0.0"
+        assert link.properties["msbuild-file"] == "Directory.Build.props"
+        assert len(deps) == 5
 
     def test_real_directory_build_props_is_a_manifest_too(self) -> None:
         deps = scan_msbuild_project(FIXTURES / "siemens-broker" / "Directory.Build.props")
@@ -215,10 +219,11 @@ class TestPackagesConfig:
 
 
 class TestDirectoryScan:
-    def test_registry_knows_the_three_fixed_names(self) -> None:
+    def test_registry_knows_the_fixed_names(self) -> None:
         assert _SCANNERS["packages.lock.json"][0] == "packages_lock_json"
         assert _SCANNERS["packages.config"][0] == "packages_config"
-        assert _SCANNERS["Directory.Build.props"][0] == "msbuild_project"
+        # #693: read through each project, as MSBuild imports it
+        assert "Directory.Build.props" not in _SCANNERS
 
     def test_project_files_are_matched_by_suffix(self, tmp_path: Path) -> None:
         ref = ('<Project><ItemGroup><PackageReference Include="{}" Version="{}" />'
