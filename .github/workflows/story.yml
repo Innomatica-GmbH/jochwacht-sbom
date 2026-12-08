@@ -113,6 +113,22 @@ jobs:
             echo "JW_STORY_VITE_V6=$RUNNER_TEMP/vite-v6"
             echo "JW_STORY_EXCALIDRAW=$RUNNER_TEMP/excalidraw"
           } >> "$GITHUB_ENV"
+      # story(606): one product from two repositories, each at its release
+      # tag: paho.mqtt.cpp builds on paho.mqtt.c. A tag that moved fails here.
+      - name: two tagged repositories for the multi-repository story
+        if: env.STORY == 'all' || env.STORY == '606'
+        shell: bash
+        run: |
+          tagged() {
+            git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$3" "$2" "$1"
+            test "$(git -C "$1" rev-parse HEAD)" = "$4"
+          }
+          tagged "$RUNNER_TEMP/paho-c" https://github.com/eclipse-paho/paho.mqtt.c.git v1.3.14 2150ba29d9df24ad1733c460eb099f292af84ee5
+          tagged "$RUNNER_TEMP/paho-cpp" https://github.com/eclipse-paho/paho.mqtt.cpp.git v1.5.2 165476b1dc248b3f4480f05646086326e1d7d82e
+          {
+            echo "JW_STORY_PAHO_C_TAG=$RUNNER_TEMP/paho-c"
+            echo "JW_STORY_PAHO_CPP_TAG=$RUNNER_TEMP/paho-cpp"
+          } >> "$GITHUB_ENV"
       # story(492): xtuml/masl, 65 Conan recipes (conanfile.py), none read
       - name: masl for the Conan recipe story
         if: env.STORY == 'all' || env.STORY == '492' || env.STORY == '493' || env.STORY == '500' || env.STORY == '499'
