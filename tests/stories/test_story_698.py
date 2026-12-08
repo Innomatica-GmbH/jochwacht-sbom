@@ -123,3 +123,42 @@ def test_conandata_without_the_key_stays_not_read(tmp_path: Path, bill: Any) -> 
     comps = _by_name(bill(proj))
     assert "onetbb" not in comps and "arcus" not in comps
     assert comps["boost"]["version"] == "1.88.0"   # the literals stay
+
+
+# --- 5. Meson wraps: the fallback, marked, never the version ---------------
+
+def _fallback(comp: dict[str, Any]) -> dict[str, str]:
+    return {k.removeprefix("jochwacht:"): v for k, v in props(comp).items()
+            if k.startswith("jochwacht:fallback-")}
+
+
+@pytest.mark.story(698)
+def test_meson_wrap_names_the_fallback_of_gtk(tmp_path: Path, bill: Any) -> None:
+    """GTK: wayland.wrap at the release 1.24.0 provides wayland-egl."""
+    comps = _by_name(bill(_copy("gtk_f8e4d91", tmp_path / "gtk")))
+    egl = comps["wayland-egl"]
+    assert not egl.get("version")          # the system may provide it: not known
+    assert _fallback(egl) == {"fallback-source": "subprojects/wayland.wrap",
+                              "fallback-version": "1.24.0"}
+    assert _fallback(comps["epoxy"]) == {
+        "fallback-source": "subprojects/libepoxy.wrap",
+        "fallback-commit": "2df68f811fc1a5f0a6d372ecdb887333ad3f540f"}
+
+
+@pytest.mark.story(698)
+def test_meson_wrap_on_a_branch_gives_no_fallback_version(tmp_path: Path, bill: Any) -> None:
+    """The counter-check: pango.wrap follows the branch main; gstreamer's 1.28
+    may be a branch, offline not known."""
+    comps = _by_name(bill(_copy("gtk_f8e4d91", tmp_path / "gtk")))
+    assert _fallback(comps["pangowin32"]) == {"fallback-source": "subprojects/pango.wrap",
+                                              "fallback-revision": "main"}
+    assert "fallback-version" not in _fallback(comps["gstreamer-gl-1.0"])
+
+
+@pytest.mark.story(698)
+def test_a_name_two_wraps_provide_marks_nothing(tmp_path: Path, bill: Any) -> None:
+    proj = _copy("gtk_f8e4d91", tmp_path / "gtk")
+    wrap = proj / "subprojects" / "wayland.wrap"
+    (proj / "subprojects" / "wayland-old.wrap").write_text(
+        wrap.read_text(encoding="utf-8").replace("1.24.0", "1.22.0"), encoding="utf-8")
+    assert not _fallback(_by_name(bill(proj))["wayland-egl"])
