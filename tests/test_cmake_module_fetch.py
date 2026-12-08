@@ -7,11 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from jochwacht_sbom.sbom.scanner import (
-    CMAKE_MODULE_FETCH_REASON,
-    scan_cmake,
-    scan_cmake_fetches,
-)
+from jochwacht_sbom.sbom.cmake_fetches import CMAKE_MODULE_FETCH_REASON
+from jochwacht_sbom.sbom.scanner import scan_cmake, scan_cmake_fetches
 
 FETCH = """include(FetchContent)
 FetchContent_Declare({name}
