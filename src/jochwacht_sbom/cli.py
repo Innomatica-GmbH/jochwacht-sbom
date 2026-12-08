@@ -32,6 +32,7 @@ from jochwacht_sbom import __version__, api, diagnosis, embedded, env, filenames
 from jochwacht_sbom.collector import collect_components
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.core.log import SafeConsole, fg
+from jochwacht_sbom.sbom.build_folder import cmake_cache
 from jochwacht_sbom.sbom_out import (
     SPEC_VERSION,
     SPEC_VERSIONS,
@@ -202,6 +203,9 @@ _stdout = SafeConsole(soft_wrap=True)
 )
 @click.option("--url", default="", hidden=True,
               help="Gone with the free report; the address is JOCHWACHT_API_URL.")
+@click.option("--build-dir", type=click.Path(exists=True, file_okay=False, path_type=Path),
+              default=None, help="The build folder to read (CMakeCache.txt), also outside "
+              "PATH; its path never enters the bill. Default: every build folder inside PATH.")
 def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     path: Path,
     send: bool,
@@ -225,6 +229,7 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     with_tools: bool,
     no_declared_metadata: bool,
     url: str,
+    build_dir: Path | None,
 ) -> None:
     """Read your build and write your bill of materials — locally.
 
@@ -238,31 +243,9 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     --send sends that SBOM to your subscription; `jochwacht-sbom status`
     then reads the light of its version.
     """
+    params = dict(locals())   # every flag by its name, as _run takes them
     try:
-        _run(
-            path=path,
-            send=send,
-            product=product,
-            release=release,
-            branch=branch,
-            commit=commit,
-            never_send=never_send,
-            assume_yes=assume_yes,
-            ingest_wait=ingest_wait,
-            sbom_path=sbom_path,
-            spec_version=spec_version,
-            code=code,
-            voucher=voucher,
-            lang=lang,
-            target_env=target_env,
-            contact_email=contact_email,
-            dry_run=dry_run,
-            output=output,
-            anonymize=anonymize,
-            with_tools=with_tools,
-            no_declared_metadata=no_declared_metadata,
-            url=url,
-        )
+        _run(**params)
     except JochwachtError as exc:
         console.print(f"[red]Error:[/red] {fg(exc)}")
         sys.exit(exc.exit_code)
@@ -385,6 +368,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     with_tools: bool,
     no_declared_metadata: bool = False,
     url: str,
+    build_dir: Path | None = None,
 ) -> None:
     """Execute collect → write the SBOM → show → (offer to send).
 
@@ -461,12 +445,13 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
             f"{fg('; '.join(e.label for e in target_envs))}[/dim]"
         )
 
+    build_cache, why = cmake_cache(build_dir)   # #700: a build folder named by the user
+    if why:
+        console.print(f"[red]Error:[/red] {why}.")
+        sys.exit(2)
     components, stats = collect_components(
-        path,
-        with_tools=with_tools,
-        include_declared_metadata=not no_declared_metadata,
-        target_envs=target_envs,
-    )
+        path, with_tools=with_tools, include_declared_metadata=not no_declared_metadata,
+        target_envs=target_envs, build_cache=build_cache)
     if not label:
         # Without --release/--branch, and so without --send (Ivan, 07.12.2026):
         # the version the content states (the one git tag on HEAD, else the

@@ -1,0 +1,2 @@
+# #700: the saved bills are compared byte for byte; no line-ending conversion
+tests/fixtures/bills_before_700/*.json -text

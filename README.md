@@ -33,6 +33,23 @@ One thing to get right yourself: `--target-env` must be the environment you
 really ship. Nothing checks it against your `requires-python`, so declaring
 3.10 while shipping 3.12 produces an exclusion that is simply wrong.
 
+### After the build: the build folder
+
+Run after the build, the tool reads what the build states. A version a
+configured CMake build resolved names where it came from:
+`jochwacht:evidence:version`, file and entry
+(`build/CMakeCache.txt: _OPENSSL_VERSION`). A component your sources name
+but your build switched off (paho.mqtt.c built with OpenSSL: LibreSSL) is
+listed as excluded, "not in the build", with `jochwacht:not-in-build`; it is
+no gap. Every build folder inside the scanned folder is read; one elsewhere
+you name with `--build-dir` (its path never enters the bill):
+
+```bash
+jochwacht-sbom . --build-dir ../out/build
+```
+
+Without a build folder the bill is the same as before.
+
 ### If you installed this tool under its earlier name
 
 Remove that installation and install this one — there is no forwarding
