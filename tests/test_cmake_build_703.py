@@ -61,3 +61,17 @@ def test_a_cross_build_asks_this_machine_nothing(
     res = CliRunner().invoke(main, [str(src), "--sbom", str(tmp_path / "o.json"), "--no-send"])
     assert res.exit_code == 0, res.output
     assert bool(asked) is asks_host
+
+
+def test_a_list_that_places_nothing_says_nothing() -> None:
+    """On Windows the Linux paths placed nothing: every file was "not read"."""
+    assert files_read(LWS / "build", "/elsewhere/libwebsockets") == (None, "")
+
+
+def test_a_list_written_on_windows_is_read_on_every_platform(tmp_path: Path) -> None:
+    build = tmp_path / "build" / "CMakeFiles"
+    build.mkdir(parents=True)
+    text = (LWS / "build" / "CMakeFiles" / "Makefile.cmake").read_text(encoding="utf-8")
+    (build / "Makefile.cmake").write_text(text.replace(HOME, "C:/src/LWS"), encoding="utf-8")
+    read, _ = files_read(tmp_path / "build", "C:/src/lws")      # drive paths: any case
+    assert read == files_read(LWS / "build", HOME)[0] and len(read) == 528
