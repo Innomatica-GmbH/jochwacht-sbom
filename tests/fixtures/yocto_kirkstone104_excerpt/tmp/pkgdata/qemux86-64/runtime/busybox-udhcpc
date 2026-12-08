@@ -1,0 +1,16 @@
+PN: busybox
+PV: 1.35.0
+PR: r0
+PKGV: 1.35.0
+PKGR: r0
+LICENSE: GPL-2.0-only & bzip2-1.0.4
+DESCRIPTION: BusyBox combines tiny versions of many common UNIX utilities into a single small executable. It provides minimalist replacements for most of the utilities you usually find in GNU fileutils, shellutils, etc. The utilities in BusyBox generally have fewer options than their full-featured GNU cousins; however, the options that are included provide the expected functionality and behave very much like their GNU counterparts. BusyBox provides a fairly complete POSIX environment for any small or embedded system.
+SUMMARY: Tiny versions of many common UNIX utilities in a single small executable
+SECTION: base
+PKG:busybox-udhcpc: busybox-udhcpc
+FILES:busybox-udhcpc: /etc/udhcpc.d /usr/share/udhcpc
+FILES_INFO:busybox-udhcpc: {"/etc/udhcpc.d/50default": 2652, "/usr/share/udhcpc/default.script": 49}
+FILERDEPENDSFLIST:busybox-udhcpc: /etc/udhcpc.d/50default /usr/share/udhcpc/default.script
+FILERDEPENDS:/etc/udhcpc.d/50default:busybox-udhcpc:  /bin/sh
+FILERDEPENDS:/usr/share/udhcpc/default.script:busybox-udhcpc:  /bin/sh
+PKGSIZE:busybox-udhcpc: 2701

@@ -1,0 +1,20 @@
+PN: util-linux
+PV: 2.37.4
+PR: r0
+PKGV: 2.37.4
+PKGR: r0
+LICENSE:util-linux-libblkid: LGPL-2.1-or-later
+DESCRIPTION:util-linux-libblkid: util-linux libblkid
+SUMMARY:util-linux-libblkid: util-linux libblkid
+RDEPENDS:util-linux-libblkid: glibc (>= 2.35)
+RPROVIDES:util-linux-libblkid:  util-linux-libblkid (=2.37.4)
+SECTION: base
+PKG:util-linux-libblkid: libblkid1
+FILES:util-linux-libblkid: /lib/libblkid.so.1 /lib/libblkid.so.1.1.0
+FILES_INFO:util-linux-libblkid: {"/lib/libblkid.so.1": 17, "/lib/libblkid.so.1.1.0": 347192}
+pkg_postinst:util-linux-libblkid: #!/bin/sh\nset -e\nif [ x"$D" = "x" ]; then\n\tif [ -x /sbin/ldconfig ]; then /sbin/ldconfig ; fi\nfi\n
+FILERPROVIDESFLIST:util-linux-libblkid: /lib/libblkid.so.1.1.0
+FILERPROVIDES:/lib/libblkid.so.1.1.0:util-linux-libblkid:  libblkid.so.1(BLKID_1.0)(64bit) libblkid.so.1(BLKID_2.15)(64bit) libblkid.so.1(BLKID_2.15)(64bit) libblkid.so.1(BLKID_2.17)(64bit) libblkid.so.1(BLKID_2.17)(64bit) libblkid.so.1(BLKID_2.18)(64bit) libblkid.so.1(BLKID_2.18)(64bit) libblkid.so.1(BLKID_2.20)(64bit) libblkid.so.1(BLKID_2.20)(64bit) libblkid.so.1(BLKID_2.21)(64bit) libblkid.so.1(BLKID_2.21)(64bit) libblkid.so.1(BLKID_2.23)(64bit) libblkid.so.1(BLKID_2.23)(64bit) libblkid.so.1(BLKID_2.25)(64bit) libblkid.so.1(BLKID_2.25)(64bit) libblkid.so.1(BLKID_2.30)(64bit) libblkid.so.1(BLKID_2.30)(64bit) libblkid.so.1(BLKID_2_31)(64bit) libblkid.so.1(BLKID_2_31)(64bit) libblkid.so.1(BLKID_2_36)(64bit) libblkid.so.1(BLKID_2_36)(64bit) libblkid.so.1(BLKID_2_37)(64bit) libblkid.so.1(BLKID_2_37)(64bit) libblkid.so.1()(64bit)
+FILERDEPENDSFLIST:util-linux-libblkid: /lib/libblkid.so.1.1.0
+FILERDEPENDS:/lib/libblkid.so.1.1.0:util-linux-libblkid:  ld-linux-x86-64.so.2(GLIBC_2.3)(64bit) libc.so.6(GLIBC_2.25)(64bit) libc.so.6(GLIBC_2.14)(64bit) libc.so.6(GLIBC_2.3)(64bit) libc.so.6(GLIBC_2.33)(64bit) libc.so.6(GLIBC_2.8)(64bit) libc.so.6(GLIBC_2.4)(64bit) libc.so.6(GLIBC_2.17)(64bit) libc.so.6(GLIBC_2.7)(64bit) libc.so.6(GLIBC_2.3.4)(64bit) libc.so.6(GLIBC_2.2.5)(64bit) libc.so.6()(64bit) ld-linux-x86-64.so.2()(64bit) rtld(GNU_HASH)
+PKGSIZE:util-linux-libblkid: 347209

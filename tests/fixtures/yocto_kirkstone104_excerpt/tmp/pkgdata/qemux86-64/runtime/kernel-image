@@ -1,0 +1,15 @@
+PN: linux-yocto
+PV: 5.15.201+gitAUTOINC+b75d71b7f2_b5ccd2e275
+PR: r0
+PKGV: 5.15.201+git0+b75d71b7f2_b5ccd2e275
+PKGR: r0
+LICENSE: GPL-2.0-only
+DESCRIPTION: Linux kernel.
+SUMMARY: Linux kernel
+RDEPENDS:kernel-image: kernel-image-bzimage (= 5.15.201+git0+b75d71b7f2_b5ccd2e275-r0)
+RPROVIDES:kernel-image:  kernel-image
+SECTION: kernel
+PKG:kernel-image: kernel-image-5.15.201-yocto-standard
+ALLOW_EMPTY:kernel-image: 1
+FILES_INFO:kernel-image: {}
+PKGSIZE:kernel-image: 0
