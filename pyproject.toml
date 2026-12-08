@@ -64,6 +64,9 @@ include = ["src/", "tests/", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
 target-version = "py311"
 line-length = 100
 src = ["src"]
+# Fixtures are third-party files kept unchanged (SOURCE.md), e.g. a real
+# conanfile.py: not our code, not linted.
+extend-exclude = ["tests/fixtures"]
 
 [tool.ruff.lint]
 # Same rule set as the jochwacht main repo — the vendored analyzer/sbom

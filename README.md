@@ -524,6 +524,10 @@ to Cargo; only `=1.0.197` names one version) stay the declared range
   (protobuf: `GIT_TAG "${abseil-cpp-version}"` with
   `set(abseil-cpp-version "20250814.1")`). A variable set twice, an
   `option()`, a `CACHE` entry (`-D` overrides it) or a branch gives no version.
+- **Conan recipes** (`conanfile.py`, read without running it): literal
+  requirements, and the entries of `conandata.yml` a recipe loops over
+  (`for req in self.conan_data["requirements"]: self.requires(req)`), with the
+  condition around the loop. A range stays a range.
 
 ## When the tool fails: the diagnosis file
 
