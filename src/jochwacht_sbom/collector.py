@@ -256,10 +256,9 @@ def _buildroot_build_components(
         products.append((build.product_name, build.product_version, "buildroot", own))
     from jochwacht_sbom.sbom.classify import _purl_needs_cleaning, strip_control_chars
 
-    # Buildroot's SBOM is foreign text: control, format and separator
-    # characters leave name, version, purl, CPE and licence before anything
-    # else sees them (the same rule as clean_dependency on the other paths).
-    # A purl that needs cleaning is dropped, never repaired.
+    # Buildroot's SBOM is foreign text: control, format and separator characters leave name,
+    # version, purl, CPE and licence before anything else sees them (the same rule as
+    # clean_dependency on the other paths). A purl that needs cleaning is dropped, never repaired.
     clean = strip_control_chars
 
     def clean_patch(patch: Any) -> dict[str, Any]:
@@ -519,8 +518,9 @@ def _yocto_build_components(
     already in the order of TR-03183-2 §6.1, with where it was read
     (yocto-lizenz-pkgdata, coordination 14.11.2026).
     """
-    from jochwacht_sbom.sbom.buildoutput import _purl
     from jochwacht_sbom.sbom.classify import strip_control_chars as clean
+    from jochwacht_sbom.sbom.scanner import Dependency
+    from jochwacht_sbom.sbom.yocto_recipe_purls import apply_recipe_purls
     from jochwacht_sbom.yocto_build import read_yocto_builds
 
     gaps: list[tuple[Path, str]] = []
@@ -543,13 +543,17 @@ def _yocto_build_components(
         build = read.build
         read_roots.append(read.tmp_dir.resolve())
         where = os.path.relpath(read.tmp_dir, path)
-        warnings.extend(f"Yocto build at {Path(where).as_posix()}: {w}" for w in build.warnings)
+        # #403: the purl names the recipe the package was built from (pkgdata), as in the suite
+        origin = [Dependency(name=n, version=v, ecosystem="yocto") for n, v in read.packages]
+        warnings.extend(f"Yocto build at {Path(where).as_posix()}: {w}"
+                        for w in [*build.warnings, *apply_recipe_purls(origin, read.tmp_dir)])
         products.append((build.product_name, build.product_version, "yocto", ""))
-        for (raw_name, raw_version), entry in zip(read.packages, build.entries, strict=True):
+        for (raw_name, raw_version), entry, dep in zip(read.packages, build.entries, origin,
+                                                       strict=True):
             name, version = clean(raw_name), clean(raw_version)
             out.append(CheckComponent(
                 name=name, version=version, ecosystem="yocto",
-                local_purl=_purl("yocto", name, version), source_type="build-output",
+                local_purl=clean(dep.purl or ""), source_type="build-output",
                 tier=_LOCKFILE_TIER, confidence=_LOCKFILE_CONFIDENCE,
                 scope="excluded" if entry.excluded else "",
                 scope_reason=build.scope_reason if entry.excluded else "",
@@ -586,6 +590,7 @@ def _scan_build_output(
         parse_yocto_manifest_file,
         stated_image_manifests,
     )
+    from jochwacht_sbom.sbom.yocto_recipe_purls import apply_recipe_purls
 
     root = path.resolve()
     found_manifests, legal_dirs = find_build_output(path, max_depth=max_depth)
@@ -612,6 +617,9 @@ def _scan_build_output(
             continue
         deps.extend(found)
         sources.append(f"yocto image manifest {mf.name} ({len(found)} packages)")
+    for dep in deps:   # #403: the recipe from pkgdata, as the suite; never the package's name
+        dep.purl = None
+    (warnings if warnings is not None else []).extend(apply_recipe_purls(deps, path))
     for legal in legal_dirs:
         csv_file = legal / "manifest.csv"
         if not csv_file.is_file() or not _below_any(csv_file, (root,)):
@@ -694,20 +702,16 @@ def collect_components(
     file_limit.reset_skipped()           # this run's oversized files, each once
     tree.reset_unreadable()              # and those without permission (#327)
 
-    # Path 1: lockfiles / manifests — these win on conflict (they carry pinned versions), so
-    # they are inserted first. Manifest-constraint floors already lost against resolved versions
-    # in scan_directory_recursive (prefer_locked); the survivors are labelled honestly — a ">="
-    # floor is not a lockfile fact.
-    # Identity of a component is (name, version, ecosystem) — never the
-    # name alone: npm regularly nests two versions of one package, and
-    # the older nested one is often the vulnerable one (order
-    # collector-mehrfachversionen).
-    # The project's own name (its directory) is not a third-party component;
-    # neither is an unexpanded CMake variable.
-    # Self-reference identity from the same source as the suite:
-    # the project name in jochwacht.yaml when present, else the directory name.
-    # (The suite filters self-refs by its --project/config name; a measurement
-    # in a differently-named copy dir must not diverge.)
+    # Path 1: lockfiles / manifests — these win on conflict (they carry pinned versions), so they
+    # are inserted first. Manifest-constraint floors already lost against resolved versions inside
+    # scan_directory_recursive (prefer_locked); the survivors are labelled honestly — a ">=" floor
+    # is not a lockfile fact. Identity of a component is (name, version, ecosystem) — never the
+    # name alone: npm regularly nests two versions of one package, and the older nested one is
+    # often the vulnerable one (order collector-mehrfachversionen). The project's own name (its
+    # directory) is not a third-party component; neither is an unexpanded CMake variable. Self-
+    # reference identity from the same source as the suite: the project name in jochwacht.yaml
+    # when present, else the directory name (the suite filters self-refs by its --project/config
+    # name; a measurement in a differently-named copy dir must not diverge).
     from jochwacht_sbom.sbom.project_identity import is_own
     from jochwacht_sbom.sbom.skiplist import is_skipped
 
@@ -842,13 +846,11 @@ def collect_components(
                 tier=_LOCKFILE_TIER,
                 confidence=_MANIFEST_CONFIDENCE,
                 scope="excluded",
-                # Two different reasons reach scope="excluded" now, and a
-                # name can carry both: `cmake==3.27 ; sys_platform ==
-                # "win32"` is a build-tool name AND marker-excluded.
-                # Dropping the reason here made the run print "test/example
-                # directories or dev tooling" for it — the exact false
-                # statement cli.py refuses to make, and the suite kept the
-                # reason, so the two halves disagreed (found in review).
+                # Two different reasons reach scope="excluded" now, and a name can carry
+                # both: `cmake==3.27 ; sys_platform == "win32"` is a build-tool name AND
+                # marker-excluded. Dropping the reason here made the run print "test/example
+                # directories or dev tooling" for it — the exact false statement cli.py
+                # refuses to make, and the suite kept the reason, so the two halves disagreed.
                 scope_reason=dep.scope_reason,
                 markers=dep.markers,
                 marker_note=dep.marker_note,
@@ -990,14 +992,12 @@ def collect_components(
             and src_folder
         ):
             continue
-        # Scope mirrors the suite reconciler + scan_cmake exactly:
-        # excluded ⟺ test/example/contrib material, a known build tool, or a
-        # project Find module that only locates a PROGRAM (Git, OpenSSLbins).
-        # A pipeline `context` (an option guard the no-cache build can't
-        # decide) is informational — it does NOT make the dep a conditional
-        # the way a configured scan_cmake `.condition` does; the suite lists
-        # exactly these as open build_file_only entries (scope ""), so the
-        # collector must too (mbedtls/wolfssl/opus were wrongly excluded).
+        # Scope mirrors the suite reconciler + scan_cmake exactly: excluded ⟺ test/example/
+        # contrib material, a known build tool, or a project Find module that only locates a
+        # PROGRAM (Git, OpenSSLbins). A pipeline `context` (an option guard the no-cache build
+        # can't decide) is informational — it does NOT make the dep a conditional the way a
+        # configured scan_cmake `.condition` does; the suite lists exactly these as open entries
+        # (scope ""), so must the collector (mbedtls/wolfssl/opus were wrongly excluded).
         is_excluded = bool(src_folder) or (
             pdep.ecosystem in _NAME_ONLY_ECOSYSTEMS and _is_tooling(pdep.name)
         )
