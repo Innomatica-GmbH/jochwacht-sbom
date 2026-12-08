@@ -28,8 +28,13 @@ BUILD_FILE_PATTERNS: list[tuple[str, str]] = [
     ("CMakeLists.txt", "cmake"),
     ("**/CMakeLists.txt", "cmake"),
     ("**/*.cmake", "cmake"),
-    ("Makefile", "make"),
-    ("**/Makefile", "make"),
+    # the names GNU make reads (#699: lua builds with "makefile"); a class,
+    # not three literals: on a case-insensitive file system a literal would
+    # find one file twice under two spellings
+    ("[Mm]akefile", "make"),
+    ("**/[Mm]akefile", "make"),
+    ("GNUmakefile", "make"),
+    ("**/GNUmakefile", "make"),
     ("*.mk", "make"),
     # automake input: fw_LDADD = -lz (measured 12.11.2026: never read)
     ("Makefile.am", "make"),
