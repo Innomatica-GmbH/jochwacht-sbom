@@ -1,0 +1,45 @@
+# jochwacht-sbom after the build, GitHub Actions (#705).
+# The build folder says what was built: the versions it found, and what it
+# left out ("not in the build"). Run the tool after the build, in the same
+# workspace; build/ is read with the sources. Checked on mosquitto 6e68a2b
+# (CMake, vcpkg in manifest mode): README, "After the build".
+# Copy to .github/workflows/sbom.yml. Pin the actions to a commit if your
+# rules ask for it.
+name: sbom
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+jobs:
+  sbom:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # 1. Your build, as it is. Here: CMake with vcpkg (preinstalled on the runner).
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          cmake --build build
+      # 2. After the build. The tool goes outside the workspace, so its own
+      #    files are not part of what is scanned.
+      - name: SBOM
+        run: |
+          python3 -m venv "$RUNNER_TEMP/jw"
+          "$RUNNER_TEMP/jw/bin/pip" install --quiet jochwacht-sbom
+          "$RUNNER_TEMP/jw/bin/jochwacht-sbom" . --sbom sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: sbom.cdx.json }
+      # 3. With a subscription: send it. The tag pipeline sends the release,
+      #    a branch pipeline the state of its branch.
+      - name: Send
+        env:
+          JOCHWACHT_API_KEY: ${{ secrets.JOCHWACHT_API_KEY }}
+          JOCHWACHT_PRODUCT: ${{ vars.JOCHWACHT_PRODUCT }}
+        run: |
+          if [ "${{ github.ref_type }}" = tag ]; then
+            export JOCHWACHT_RELEASE="${{ github.ref_name }}"
+          else
+            export JOCHWACHT_BRANCH="${{ github.ref_name }}"
+          fi
+          "$RUNNER_TEMP/jw/bin/jochwacht-sbom" . --send --yes
