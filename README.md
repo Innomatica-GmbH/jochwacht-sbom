@@ -386,7 +386,8 @@ is no longer offered; with `--send` they end with a message.
   (`Makefile`, `makefile`, `GNUmakefile`: the names GNU make reads), Cargo,
   npm/yarn/pnpm, Python incl. uv, Go, Maven/Gradle, PHP (`composer.lock`),
   Meson, Alire, .NET/NuGet
-  (`packages.lock.json`, `<PackageReference>` in project files,
+  (`packages.lock.json`, `<PackageReference>` in project files with their
+  MSBuild imports and central versions,
   `packages.config`) and more,
 - **Zephyr workspaces**: the `west.yml` module manifest — every module
   with its pinned revision,
@@ -539,6 +540,23 @@ to Cargo; only `=1.0.197` names one version) stay the declared range
   `[wrap-git]` at a release `x.y.z`), `jochwacht:fallback-commit` or
   `jochwacht:fallback-revision` (a branch such as `main`, no version), plus
   `jochwacht:fallback-source`. A name that two wraps provide gets none.
+- **.NET / NuGet**: `packages.lock.json` (the resolved versions) and
+  `packages.config` as written. A project file (`.csproj`, `.fsproj`,
+  `.vbproj`) is read as MSBuild evaluates it, without running anything:
+  - with the nearest `Directory.Build.props` and `Directory.Build.targets`
+    above it, `Directory.Packages.props` (central versions), and every
+    `<Import>` whose path the files read state, inside the scanned folder
+    (Polly: `eng/$(ProjectType).targets`);
+  - a version through a property those files set (`Version="$(LogVer)"`);
+  - a reference under a condition (`ItemGroup Condition=…`, `<Choose>`) is
+    optional with the condition as `jochwacht:condition`. A version that
+    depends on the target framework gives one component per version, each
+    optional with its condition, none picked;
+  - not followed, never guessed: an import or a version whose property the
+    SDK sets (dotnet/iot: `$(RepositoryEngineeringDir)`). The version stays
+    open (`jochwacht:not-resolved-reason`), the import is named in the
+    closing "Bill incomplete" line. A package from an imported file says
+    where it stands (`jochwacht:msbuild-file`).
 
 ## When the tool fails: the diagnosis file
 
