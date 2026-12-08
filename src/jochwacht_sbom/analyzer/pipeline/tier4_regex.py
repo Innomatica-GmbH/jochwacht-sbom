@@ -4,14 +4,14 @@ Wraps the deterministic regex parsers in the TierScanner protocol.
 Tier 4, confidence 0.70 — serves as fallback when higher-tier scanners
 are unavailable or miss dependencies.
 
-Knowledge DB Integration:
-  - Blacklist: names in skip_names → filtered out
-  - Whitelist: for C/C++ types, names NOT in packages table → filtered out
-  - Confidence boost: names confirmed in packages → 0.85 (vs 0.70 default)
+Names are checked by ``name_check`` when one is given: the suite passes its
+knowledge-base check (``tier4_kdb.KdbNameCheck``); the public collector has
+no knowledge base and passes none, so every name keeps confidence 0.70.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from jochwacht_sbom.analyzer.models import BuildFileDependency
@@ -36,7 +36,10 @@ _ECO_MAP: dict[str, str] = {
     "python": "pypi",
 }
 
-# C/C++ file types where whitelist filtering should be applied.
+#: Checks the names one build file gave: ``(names, file_type)`` → the names
+#: kept, each with its confidence.
+NameCheck = Callable[[list[str], str], list[tuple[str, float]]]
+
 #: Largest build file this tier reads — the one limit (core.file_limit;
 #: a 65 MiB CMakeLists.txt was named as skipped by the walk and
 #: still read whole here).
@@ -49,8 +52,9 @@ class RegexScanner:
     tier: int = 4
     name: str = "regex"
 
-    def __init__(self) -> None:
+    def __init__(self, name_check: NameCheck | None = None) -> None:
         self._parsers = PARSERS
+        self._name_check = name_check
         # project root → its CMake files read once (targets, scopes, SDKs)
         self._cmake_projects: dict[Path, CMakeProject] = {}
 
@@ -128,7 +132,8 @@ class RegexScanner:
 
         # The suite checks these names against its knowledge base; the
         # public collector has none: every name, one confidence (#543)
-        validated = [(name, 0.70) for name in dep_names]
+        validated = (self._name_check(dep_names, file_type) if self._name_check is not None
+                     else [(name, 0.70) for name in dep_names])
 
         deps = [
             BuildFileDependency(
@@ -149,6 +154,6 @@ class RegexScanner:
         )
 
 
-def get_scanners() -> list[RegexScanner]:
-    """Return the regex scanner instance."""
-    return [RegexScanner()]
+def get_scanners(name_check: NameCheck | None = None) -> list[RegexScanner]:
+    """Return the regex scanner instance, with ``name_check`` if given."""
+    return [RegexScanner(name_check)]

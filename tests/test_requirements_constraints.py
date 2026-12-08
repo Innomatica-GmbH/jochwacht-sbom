@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from jochwacht_sbom.sbom.scanner import _constraints_files
+from jochwacht_sbom.sbom.requirement_files import RequirementFiles
+from jochwacht_sbom.sbom.scanner import requirement_lines
+
+
+def _constraints_files(folder, entries):
+    return RequirementFiles.constraints(folder, entries, requirement_lines)
 
 
 def _make(folder: Path, files: dict[str, str]) -> list[Path]:

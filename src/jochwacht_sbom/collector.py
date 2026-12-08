@@ -1170,8 +1170,7 @@ def collect_components(
         npm_aliases=npm_aliases,
         scope_raised=scope_raised,
         root_identity=_root_package_json(path),
-        # One build that names its product: that is the product (as the suite
-        # writes it); of several builds, none is "the" product.
+        # One build naming its product is the product (as the suite); of several, none is.
         build_product=(
             [strip_control_chars(products[0][0]), strip_control_chars(products[0][1])]
             if len(products) == 1 and strip_control_chars(products[0][0]) else []
@@ -1188,8 +1187,9 @@ def collect_components(
         # #537 (coordination 05.12.2026): a Yocto build whose image is not
         # determined; the layers' own recipes stay declared (#525), and say why
         from jochwacht_sbom.sbom.recipes import RECIPE_PROPERTY, YOCTO_IMAGE_UNKNOWN_REASON
-
         for comp in components:
             if comp.properties.get(RECIPE_PROPERTY) == "yocto":
                 comp.properties["not-resolved-reason"] = YOCTO_IMAGE_UNKNOWN_REASON
+    from jochwacht_sbom.sbom.meson_wraps import MesonWraps
+    MesonWraps.mark(path, components)  # #698: the wrap, a fallback, never the version
     return components, stats
