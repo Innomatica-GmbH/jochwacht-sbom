@@ -102,6 +102,43 @@ class CMakeContext:
     cache_origin: dict[str, str] = field(default_factory=dict)
     #: #700: the CMakeCache.txt files read, in that form, in reading order.
     cache_files: list[str] = field(default_factory=list)
+    #: #703: resolved paths of the CMake files the configured build READ
+    #: (cmake_build_dir.py); None when a build folder does not say.
+    files_read: set[str] | None = None
+    #: #703: the files saying so (``build/CMakeFiles/Makefile.cmake``).
+    read_lists: list[str] = field(default_factory=list)
+    #: #703: a build folder configured for another machine (CMakeSystem.cmake)
+    cross: bool = False
+    _read_unknown: bool = False
+
+    #: #703: the reason of a dependency in a file the build did not read
+    UNREAD = "the configured build did not read this file"
+
+    def unread(self, source: Path | None) -> bool:
+        """#703: is *source* a CMake file the configured build did not read?"""
+        if source is None or self.files_read is None:
+            return False
+        try:
+            return str(source.resolve()) not in self.files_read
+        except (OSError, RuntimeError):
+            return False
+
+    def note_build(self, folder: Path, label: str, top: Path) -> None:
+        """#703: what the build folder *folder* (``label``) says beyond its
+        cache: the files it read (placed onto the sources under *top*) and
+        whether it is a cross build."""
+        from jochwacht_sbom.sbom.cmake_build_dir import anchor, files_read, is_cross
+
+        home = self.cache.get("CMAKE_HOME_DIRECTORY", "")
+        read, where = files_read(folder, home) if home else (None, "")
+        self.cross = self.cross or is_cross(folder)
+        if read is None:
+            self._read_unknown, self.files_read = True, None
+        elif not self._read_unknown:
+            base = anchor(folder, home, top)
+            self.files_read = (self.files_read or set()) | {
+                str((base / rel).resolve()) for rel in read}
+            self.read_lists.append(f"{label}/{where}" if label else where)
     #: Find modules in the project tree that only locate a PROGRAM
     #: (find_program, no find_library/find_path/pkg_check): their
     #: find_package() names are tooling, never product components
@@ -147,6 +184,10 @@ class FindPackageHit:
     version: str
     state: str      # "present" | "conditional" | "absent"
     condition: str  # human-readable guard, "" when unconditional / present
+    #: #703: why it is absent when not by a branch (a file the build did not
+    #: read, a find_library that found nothing), and the file stating it
+    why: str = ""
+    evidence: str = ""
 
 
 #: A dotted version anywhere in a string (``3.0.13``, ``v1.2``, ``3.0.13()``).
@@ -524,7 +565,7 @@ def _iter_with_branches(
 
 def _walk_dependencies(
     content: str, ctx: CMakeContext, *, find_package_only: bool,
-    inherited: list[_Atom] | None = None,
+    inherited: list[_Atom] | None = None, source: Path | None = None,
 ) -> list[FindPackageHit]:
     """Classify dependency commands against their branch condition.
 
@@ -537,6 +578,7 @@ def _walk_dependencies(
     """
     base = list(inherited or [])
     hits: list[FindPackageHit] = []
+    unread = ctx.unread(source)   # #703: a file the build did not read
     for cmd, args, atoms in _iter_with_branches(content):
         if cmd not in _DEP_COMMANDS:
             continue
@@ -547,9 +589,15 @@ def _walk_dependencies(
             continue
         name, version = extracted
         state, condition = _classify(base + atoms, ctx)
-        hits.append(FindPackageHit(
-            name=name, version=version, state=state, condition=condition,
-        ))
+        hit = FindPackageHit(name=name, version=version, state=state, condition=condition)
+        var = args.split()[0] if cmd in ("find_library", "find_path") and args.split() else ""
+        if unread:
+            hit.state, hit.why = "absent", ctx.UNREAD
+            hit.evidence = ", ".join(ctx.read_lists)
+        elif state != "absent" and ctx.cache.get(var, "").endswith("-NOTFOUND"):
+            hit.state, hit.why = "absent", f"{cmd} found nothing ({var}-NOTFOUND)"
+            hit.evidence = ctx.cache_origin.get(var, "CMakeCache.txt")
+        hits.append(hit)
     return hits
 
 
@@ -575,19 +623,22 @@ def _collect_add_subdirs(
     return out
 
 
-def find_packages(content: str, ctx: CMakeContext) -> list[FindPackageHit]:
-    """Classify every ``find_package`` in *content* against *ctx*."""
-    return _walk_dependencies(content, ctx, find_package_only=True)
+def find_packages(
+    content: str, ctx: CMakeContext, *, source: Path | None = None,
+) -> list[FindPackageHit]:
+    """Classify every ``find_package`` in *content* (the file *source*) against *ctx*."""
+    return _walk_dependencies(content, ctx, find_package_only=True, source=source)
 
 
 def find_dependencies(
     content: str, ctx: CMakeContext, *, inherited: list[_Atom] | None = None,
+    source: Path | None = None,
 ) -> list[FindPackageHit]:
     """Classify every dependency-producing command (find_package, find_library,
     find_path, pkg_check_modules, …) against its branch condition, prepending
     the *inherited* add_subdirectory guard for the file's directory."""
     return _walk_dependencies(
-        content, ctx, find_package_only=False, inherited=inherited,
+        content, ctx, find_package_only=False, inherited=inherited, source=source,
     )
 
 
@@ -701,6 +752,7 @@ def build_cmake_context(
                 _load_cache(cache_file, ctx.cache, ctx.cache_origin, label)
                 ctx.cache_files.append(label)
                 ctx.has_cache = True
+                ctx.note_build(current, label.rsplit("/", 1)[0] if "/" in label else "", top)
             return
         for entry in tree.entries(current):
             name = entry.name
@@ -754,6 +806,7 @@ def build_cmake_context(
         if label not in ctx.cache_files:
             _load_cache(extra_cache, ctx.cache, ctx.cache_origin, label)
             ctx.cache_files.append(label)
+            ctx.note_build(extra_cache.parent, label.rsplit("/", 1)[0], top)
         ctx.has_cache = True
     if ctx.options or ctx.cache:
         logger.info(
