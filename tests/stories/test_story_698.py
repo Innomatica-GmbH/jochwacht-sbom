@@ -51,3 +51,48 @@ def test_cargo_exact_requirement_is_the_version(tmp_path: Path, bill: Any) -> No
         '[package]\nname = "p"\nversion = "0.1.0"\n[dependencies]\nserde = "=1.0.197"\n',
         encoding="utf-8")
     assert _by_name(bill(proj))["serde"]["version"] == "1.0.197"
+
+
+# --- 2. FetchContent in *.cmake: a variable the project sets to a literal ---
+
+@pytest.mark.story(698)
+def test_fetch_tag_through_a_literal_variable(tmp_path: Path, bill: Any) -> None:
+    """protobuf: GIT_TAG "${abseil-cpp-version}", set once in dependencies.cmake."""
+    from jochwacht_sbom.sbom.cmake_fetches import CMakeLiterals
+
+    CMakeLiterals.forget()
+    comps = _by_name(bill(_copy("protobuf_d303348", tmp_path / "protobuf")))
+    assert comps["absl"]["version"] == "20250814.1"
+    assert comps["jsoncpp"]["version"] == "1.9.6"
+
+
+@pytest.mark.story(698)
+def test_fetch_tag_through_an_ambiguous_variable_stays_open(tmp_path: Path) -> None:
+    """assimp: TINYUSDZ_GIT_TAG is set to two commits on two branches - no
+    version; Meshlab_GIT_TAG is set once - its commit."""
+    from jochwacht_sbom.sbom.cmake_fetches import CMakeFetches, CMakeLiterals
+
+    CMakeLiterals.forget()
+    root = _copy("assimp_013cf2c", tmp_path / "assimp")
+    found = {d.name: d.version for d in CMakeFetches.declared(
+        (root / "code" / "CMakeLists.txt").read_text(encoding="utf-8"), root)}
+    assert found["tinyusdz_repo"] == ""
+    assert found["meshlab_repo"] == "ad55b47a9b0700e7b427db6db287bb3a39aa31e7"
+
+
+@pytest.mark.story(698)
+@pytest.mark.parametrize("setting", [
+    'option(LIB_TAG "the tag" ON)\nset(LIB_TAG "v1.2.3")',   # an option may override
+    'set(LIB_TAG "v1.2.3" CACHE STRING "tag")',              # -D overrides a cache entry
+    'set(LIB_TAG "${OTHER}")',                                 # not a literal
+])
+def test_fetch_tag_through_an_overridable_variable_stays_open(tmp_path: Path, bill: Any,
+                                                             setting: str) -> None:
+    from jochwacht_sbom.sbom.cmake_fetches import CMakeLiterals
+
+    CMakeLiterals.forget()
+    (tmp_path / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.16)\nproject(p C)\ninclude(FetchContent)\n"
+        f"{setting}\nFetchContent_Declare(cjson GIT_REPOSITORY "
+        "https://github.com/DaveGamble/cJSON.git GIT_TAG ${LIB_TAG})\n", encoding="utf-8")
+    assert not _by_name(bill(tmp_path))["cjson"].get("version")
