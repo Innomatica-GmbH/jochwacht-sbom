@@ -35,7 +35,9 @@ the run used, as configure asked it (``pkg-config --modversion``): only
 
 A run of another machine, or a cross build, also switches off the host
 lookup of sysresolve (:func:`asks_this_machine`): it would fill in this
-machine's versions without any evidence.
+machine's versions without any evidence. So does a scan without any build
+folder (:func:`may_ask_this_machine`): the version installed here is not the
+product's, the tool guesses no versions.
 
 Shared with the collector through ci/sync-twin.py: no suite-only code.
 """
@@ -256,6 +258,25 @@ def asks_this_machine(root: Path, extra: Path | None = None) -> bool:
                for run in read_runs(root, extra=extra))
 
 
+def may_ask_this_machine(root: Path, extra: Path | None = None, *,
+                         cmake_cache: bool = False, cross: bool = False) -> bool:
+    """May the host lookup of sysresolve fill in versions for the scan of *root*?
+
+    Only beside a native build folder made on this machine: a CMake cache
+    (*cmake_cache*, read by the caller), a configured Meson build or a completed
+    configure run, inside *root* or given with ``--build-dir`` (*extra*). Without
+    one the version installed here is a guess, not the product's: the component
+    keeps "version missing". A cross build (*cross*) or a run of another
+    machine never asks this machine (:func:`asks_this_machine`)."""
+    from jochwacht_sbom.sbom.meson_build import read_meson_builds
+
+    if cross:
+        return False
+    if not (cmake_cache or read_runs(root, extra=extra) or read_meson_builds(root, extra=extra)):
+        return False
+    return asks_this_machine(root, extra)
+
+
 def reconcile(deps: list[Any], root: Path, *, extra: Path | None = None) -> None:
     """Set what a completed configure run says on the native dependencies the
     sources name (pipeline entries) that no build folder decided yet (a CMake
@@ -278,5 +299,5 @@ def reconcile(deps: list[Any], root: Path, *, extra: Path | None = None) -> None
 
 
 __all__ = ["ABSENT", "ECOSYSTEMS", "FOUND", "LOG", "NOT_FOUND", "OPEN", "ConfigureRun",
-           "asks_this_machine", "checked", "decide", "modversion", "read_run", "read_runs",
-           "reconcile"]
+           "asks_this_machine", "checked", "decide", "may_ask_this_machine", "modversion",
+           "read_run", "read_runs", "reconcile"]
