@@ -1,0 +1,34 @@
+# jochwacht-sbom after the build, GitLab CI (#705).
+# The build folder says what was built: the versions it found, and what it
+# left out ("not in the build"). Run the tool after the build, in the same
+# job; build/ is read with the sources. Checked on mosquitto 6e68a2b (CMake,
+# vcpkg in manifest mode): README, "After the build".
+# Put it into .gitlab-ci.yml. The image is your build image; it needs
+# python3 with venv for the tool.
+sbom:
+  stage: build
+  image: $BUILD_IMAGE
+  script:
+    # 1. Your build, as it is. Here: CMake with vcpkg.
+    - cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+    - cmake --build build
+    # 2. After the build. The tool goes outside the project folder, so its own
+    #    files are not part of what is scanned.
+    - python3 -m venv /tmp/jw
+    - /tmp/jw/bin/pip install --quiet jochwacht-sbom
+    - /tmp/jw/bin/jochwacht-sbom . --sbom sbom.cdx.json
+    # 3. With a subscription (JOCHWACHT_API_KEY a masked variable,
+    #    JOCHWACHT_PRODUCT a variable): send it. The tag pipeline sends the
+    #    release, a branch pipeline the state of its branch.
+    - |
+      if [ -n "$JOCHWACHT_API_KEY" ]; then
+        if [ -n "$CI_COMMIT_TAG" ]; then
+          export JOCHWACHT_RELEASE="$CI_COMMIT_TAG"
+        else
+          export JOCHWACHT_BRANCH="$CI_COMMIT_BRANCH"
+        fi
+        /tmp/jw/bin/jochwacht-sbom . --send --yes
+      fi
+  artifacts:
+    paths: [sbom.cdx.json]

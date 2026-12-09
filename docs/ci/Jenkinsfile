@@ -1,0 +1,53 @@
+// jochwacht-sbom after the build, Jenkins declarative pipeline (#705).
+// The build folder says what was built: the versions it found, and what it
+// left out ("not in the build"). Run the tool after the build, in the same
+// workspace; build/ is read with the sources. Checked on mosquitto 6e68a2b
+// (CMake, vcpkg in manifest mode): README, "After the build".
+// The agent needs your build tools and python3 with venv.
+pipeline {
+    agent any
+    stages {
+        // 1. Your build, as it is. Here: CMake with vcpkg.
+        stage('Build') {
+            steps {
+                sh '''
+                    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                      -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+                    cmake --build build
+                '''
+            }
+        }
+        // 2. After the build. The tool goes outside the workspace, so its own
+        //    files are not part of what is scanned.
+        stage('SBOM') {
+            steps {
+                sh '''
+                    python3 -m venv "$WORKSPACE@tmp/jw"
+                    "$WORKSPACE@tmp/jw/bin/pip" install --quiet jochwacht-sbom
+                    "$WORKSPACE@tmp/jw/bin/jochwacht-sbom" . --sbom sbom.cdx.json
+                '''
+                archiveArtifacts artifacts: 'sbom.cdx.json'
+            }
+        }
+        // 3. With a subscription: send it. The key comes from the Jenkins
+        //    credentials (Secret text "jochwacht-api-key"), never from the job;
+        //    JOCHWACHT_PRODUCT is an environment variable of the job. A tag
+        //    build (multibranch, TAG_NAME) sends the release, a branch build
+        //    the state of its branch.
+        stage('Send') {
+            steps {
+                withCredentials([string(credentialsId: 'jochwacht-api-key',
+                                        variable: 'JOCHWACHT_API_KEY')]) {
+                    sh '''
+                        if [ -n "$TAG_NAME" ]; then
+                          export JOCHWACHT_RELEASE="$TAG_NAME"
+                        else
+                          export JOCHWACHT_BRANCH="$BRANCH_NAME"
+                        fi
+                        "$WORKSPACE@tmp/jw/bin/jochwacht-sbom" . --send --yes
+                    '''
+                }
+            }
+        }
+    }
+}

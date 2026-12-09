@@ -78,6 +78,23 @@ jochwacht-sbom . --build-dir ../out/build
 
 Without a build folder the bill is the same as before.
 
+What the build folder adds, measured with this version on the real
+excerpts of two projects in tests/fixtures (their build files and build
+folder), the same sources once without and once with the build folder
+(tests/stories/test_story_705.py). Not counted: versions the tool reads from
+the packages installed on the machine it runs on, which differ from machine
+to machine. On the full mosquitto tree, after the build: 14 in the product,
+4 without a version, 8 stated, 4 not in the build.
+
+| Project | Build | Without the build folder | After the build |
+|---|---|---|---|
+| mosquitto 6e68a2b | CMake, vcpkg | 16 components in the product, 16 without a version | 11 in the product, 4 without a version; 8 versions with the build's evidence; 4 not in the build |
+| openvpn 7812694 | configure | 13 in the product, 13 without a version | 13 in the product, 11 without a version; 2 versions with the build's evidence; 1 not in the build |
+
+So in CI, run the tool after the build, in the same workspace. Examples,
+each checked on the build of mosquitto: [GitHub Actions](docs/ci/github-actions.yml),
+[GitLab CI](docs/ci/gitlab-ci.yml), [Jenkins](docs/ci/Jenkinsfile).
+
 ### If you installed this tool under its earlier name
 
 Remove that installation and install this one — there is no forwarding
