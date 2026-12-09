@@ -6,7 +6,12 @@ from", so ``libz1``, ``libz-dev`` and ``libz-dbg`` carry the same purl.
 
 Read from pkgdata only (``pkgdata/<machine>/runtime/<package>``: ``PN``, ``PV`` and
 ``PKG:<package>``, the installed name), of the stated ``PKGDATA_DIR`` of the build, and only
-packages with their ``.packaged`` marker. A name that is a recipe itself (a recipe document of
+packages with their ``.packaged`` marker. The version is PV as Yocto resolves it: a PV
+with ``AUTOINC`` (linux-yocto ``5.15.201+gitAUTOINC+b75d71b7f2_b5ccd2e275``) is the
+package's ``PKGV`` (``5.15.201+git0+b75d71b7f2_b5ccd2e275``, the version of the built
+package and of the image manifest) when PKGV is exactly that PV with a number for
+``AUTOINC``; else PV without the part that holds ``AUTOINC`` (``5.15.201``), and without
+anything before it no purl. A name that is a recipe itself (a recipe document of
 create-spdx) gets the purl of that recipe. Nothing is guessed: without pkgdata, for a package
 pkgdata does not name, for a build tool (``-native``, ``nativesdk-``) and for the source
 documents of create-spdx (``glibc-source-1``) there is no purl, and
@@ -33,6 +38,7 @@ if TYPE_CHECKING:
     from jochwacht_sbom.sbom.scanner import Dependency
 
 NO_PKGDATA = "no pkgdata in the build directory"
+UNRESOLVED = "version not resolved by the build (AUTOINC)"
 NOT_IN_PKGDATA = "package not named in pkgdata"
 BUILD_TOOL = "build tool (-native/nativesdk-)"
 SOURCE = "source of a recipe (create-spdx <recipe>-source-<n>), not built"
@@ -42,6 +48,16 @@ _SOURCE = re.compile(r".+-source-\d+")
 def recipe_purl(recipe: str, version: str) -> str:
     """``pkg:yocto/<recipe>@<version>``, name and version percent-encoded."""
     return f"pkg:yocto/{quote(recipe, safe='')}@{quote(version, safe='.+-_~')}"
+
+
+def resolved_version(pv: str, pkgv: str) -> str:
+    """PV as Yocto resolves it (see the module): PKGV, PV before its ``AUTOINC`` part, or ""."""
+    if "AUTOINC" not in pv:
+        return pv
+    if pkgv and re.fullmatch(re.escape(pv).replace("AUTOINC", r"[0-9]+"), pkgv):
+        return pkgv
+    head = pv.partition("AUTOINC")[0]          # "5.15.201+git"
+    return head.rpartition("+")[0]              # "5.15.201"; "" when nothing before it
 
 
 def _fields(path: Path) -> dict[str, str]:
@@ -77,6 +93,7 @@ def built_from(build_dir: Path) -> dict[str, tuple[str, str]] | None:
                 continue
             recipe, version = fields.get("PN", ""), fields.get("PV", "")
             if recipe and version:
+                version = resolved_version(version, fields.get("PKGV", ""))
                 packages.setdefault(fields.get(f"PKG:{pkg}") or pkg, (recipe, version))
                 recipes.setdefault(recipe, (recipe, version))
     return {**recipes, **packages}
@@ -108,6 +125,8 @@ def apply_recipe_purls(deps: Iterable[Dependency], build_dir: Path) -> list[str]
             missing[SOURCE] += 1
         elif origin is None:
             missing[NO_PKGDATA] += 1
+        elif dep.name in origin and not origin[dep.name][1]:
+            missing[UNRESOLVED] += 1
         elif dep.name in origin:
             dep.purl = with_distro(recipe_purl(*origin[dep.name]), release)
             given += 1
@@ -121,5 +140,5 @@ def apply_recipe_purls(deps: Iterable[Dependency], build_dir: Path) -> list[str]
                     f"{sum(missing.values())} ({reasons})"]
 
 
-__all__ = ["BUILD_TOOL", "NOT_IN_PKGDATA", "NO_PKGDATA", "SOURCE", "apply_recipe_purls",
-           "built_from", "recipe_purl"]
+__all__ = ["BUILD_TOOL", "NOT_IN_PKGDATA", "NO_PKGDATA", "SOURCE", "UNRESOLVED",
+           "apply_recipe_purls", "built_from", "recipe_purl", "resolved_version"]
