@@ -43,6 +43,15 @@ def _readme_row(project: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
             tuple(int(n) for n in re.findall(r"\d+", after)))
 
 
+@pytest.fixture(autouse=True)
+def _no_host_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The versions of this machine's installed packages (sysresolve) differ
+    from machine to machine (p11-kit-1 0.25.3 here, none on the runner) and
+    are not what the build folder adds: off on both sides, as the README says."""
+    from jochwacht_sbom.sbom import sysresolve
+    monkeypatch.setattr(sysresolve, "resolve_system_libraries", lambda deps: 0)
+
+
 def _both(bill: Any, tmp_path: Path, fixture: str) -> tuple[Any, Any]:
     without = tmp_path / "without"
     shutil.copytree(FIX / fixture, without)
@@ -72,9 +81,9 @@ def test_mosquitto_before_and_after_the_build_as_the_readme_says(
 def test_openvpn_before_and_after_the_build_as_the_readme_says(
         bill: Any, tmp_path: Path) -> None:
     without, built = _both(bill, tmp_path, "openvpn_7812694_configure")
-    assert _counts(without) == (13, 12, 0, 0)
-    assert _counts(built) == (13, 10, 2, 1)
-    assert _readme_row("openvpn 7812694") == ((13, 12), (13, 10, 2, 1))
+    assert _counts(without) == (13, 13, 0, 0)
+    assert _counts(built) == (13, 11, 2, 1)
+    assert _readme_row("openvpn 7812694") == ((13, 13), (13, 11, 2, 1))
 
 
 def _shell(example: str) -> list[str]:
