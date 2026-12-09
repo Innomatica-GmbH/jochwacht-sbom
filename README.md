@@ -50,7 +50,10 @@ it did not read declares is "not in the build" too, and so is a
 `find_library` the cache records as `…-NOTFOUND`. A **cross build**
 (`CMAKE_CROSSCOMPILING` in `CMakeFiles/<version>/CMakeSystem.cmake`) takes
 no version from the machine the tool runs on: what pkg-config or the
-packages of this machine say is not what the target links. A **vcpkg**
+packages of this machine say is not what the target links. **Without a
+build folder** (no CMake cache, no configured Meson build, no `config.log`)
+the tool takes no version from this machine either: what is installed there
+is not your product's, and the component keeps "version missing". A **vcpkg**
 build (manifest mode, `vcpkg_installed/` in the build folder, or beside
 `vcpkg.json` after `vcpkg install`) decides its ports: each carries the
 version vcpkg installed, with `jochwacht:evidence:version`
@@ -129,7 +132,8 @@ Buildroot, Zephyr modules, vcpkg manifests. That is what jochwacht-sbom reads.
 - A CycloneDX bill of materials from your **build**, not just from lockfiles —
   1.6 by default, `--cyclonedx 1.7` for the current specification —
   including the C/C++ worlds that have no package manager. Versions of system
-  libraries come from the linked system (pkg-config), never guessed.
+  libraries come from the linked system (pkg-config), and only beside a build
+  folder made on this machine: never guessed.
 - **License and supplier** as your build and your `jochwacht-deps.yaml` state them.
   Jochwacht subscribers get them completed from a curated knowledge base on the
   server.
