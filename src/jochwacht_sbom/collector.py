@@ -1095,6 +1095,7 @@ def collect_components(
     # data-minimisation promise only the VERSION travels for discovered
     # components — supplier/license stay reserved for declarations; the
     # server enriches from its own knowledge base.
+    from jochwacht_sbom.sbom.configure_build import may_ask_this_machine
     from jochwacht_sbom.sbom.scanner import Dependency as _Dep
     from jochwacht_sbom.sbom.sysresolve import resolve_system_libraries
 
@@ -1111,7 +1112,10 @@ def collect_components(
             d = _Dep(name=comp.name, version="", ecosystem=comp.ecosystem)
             _to_resolve.append(d)
             _by_key[(comp.name, comp.ecosystem)] = comp
-    if _to_resolve and not cmake_ctx.cross and builds.asks_this_machine(path, build_dir):
+    # #773: only beside a native build folder of this machine; without one the
+    # version installed here is a guess, not the product's (the suite alike)
+    if _to_resolve and may_ask_this_machine(path, build_dir, cmake_cache=cmake_ctx.has_cache,
+                                            cross=cmake_ctx.cross):
         resolve_system_libraries(_to_resolve)
         for d in _to_resolve:
             if d.version:
