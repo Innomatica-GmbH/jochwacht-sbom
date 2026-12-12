@@ -754,6 +754,7 @@ def collect_components(
 
     file_limit.reset_skipped()           # this run's oversized files, each once
     tree.reset_unreadable()              # and those without permission (#327)
+    tree.reset_pruned()
 
     # Path 1: lockfiles / manifests — these win on conflict (they carry pinned versions), so they
     # are inserted first. Manifest-constraint floors already lost against resolved versions inside
@@ -772,6 +773,12 @@ def collect_components(
         if progress is not None:
             progress(line)
 
+    _phase("Looking for build folders ...")
+    # F26: the inside of a Buildroot build is no project and is read from
+    # the build's own list; no walk below enters it
+    from jochwacht_sbom.buildroot_build import build_internals
+
+    tree.prune(build_internals(path))
     own = _own_identities(path)
     own_dropped: set[str] = set()
     br_sources = _buildroot_sources(path, record_failure)

@@ -14,6 +14,8 @@ bill (OpenSSL 1.0.1 as required), and an unpacked Debian rootfs with
   for the closing output (names only, never paths).
 - :func:`note_not_understood` / :func:`not_understood`: files a reader could
   not understand (#300), for the closing output.
+- :func:`prune`: folders every walk lists as empty (F26: the inside of a
+  Buildroot build, which its own reader takes from the build's list).
 """
 
 from __future__ import annotations
@@ -148,9 +150,63 @@ def unreadable_names() -> list[str]:
     return sorted(set(_UNREADABLE.values()))
 
 
+#: Resolved folders no walk enters (F26). A Buildroot build holds the
+#: unpacked source of every package (output/build), the host tools (host/)
+#: and the target root (target/): ~170 000 folders on a qemu_aarch64 build,
+#: walked by every finder and reader of the scanned folder, 4 to 5 minutes
+#: without output (measured 12.12.2026). Their content is the build's own
+#: list, read by the Buildroot reader from known paths, not by a walk.
+_PRUNED: set[Path] = set()
+_PRUNED_NAMES: set[str] = set()
+
+
+def prune(folders: list[Path]) -> None:
+    """Have every walk list *folders* as empty for this run."""
+    for folder in folders:
+        try:
+            _PRUNED.add(folder.resolve())
+        except (OSError, RuntimeError):
+            continue
+        _PRUNED_NAMES.add(folder.name)
+
+
+def pruned(folder: Path) -> bool:
+    """Whether *folder* is one no walk enters (:func:`prune`)."""
+    if not _PRUNED or folder.name not in _PRUNED_NAMES:
+        return False
+    try:
+        return folder.resolve() in _PRUNED
+    except (OSError, RuntimeError):
+        return False
+
+
+def reset_pruned() -> None:
+    _PRUNED.clear()
+    _PRUNED_NAMES.clear()
+
+
+def glob(path: Path, pattern: str) -> list[Path]:
+    """``path.glob(pattern)``, but a ``**/<name>`` pattern does not enter a
+    pruned folder (:func:`prune`). Nothing pruned: exactly ``path.glob``."""
+    from fnmatch import fnmatchcase
+
+    rest = pattern[3:]
+    if not _PRUNED or not pattern.startswith("**/") or "/" in rest:
+        return list(path.glob(pattern))
+    found: list[Path] = []
+    for folder, dirnames, filenames in os.walk(path, followlinks=False):
+        here = Path(folder)
+        dirnames[:] = [d for d in dirnames if not pruned(here / d)]
+        found.extend(here / f for f in filenames if fnmatchcase(f, rest))
+        found.extend(here / d for d in dirnames if fnmatchcase(d, rest))
+    return found
+
+
 def entries(folder: Path) -> list[Path]:
     """The entries of *folder*, sorted; [] when it cannot be listed (a folder
-    without permission is noted as not read)."""
+    without permission is noted as not read) or is pruned (:func:`prune`)."""
+    if pruned(folder):
+        return []
     try:
         return sorted(folder.iterdir())
     except PermissionError:
