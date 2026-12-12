@@ -140,3 +140,27 @@ def test_a_yocto_image_without_kernel_ends_incomplete(tmp_path: Path) -> None:
     _shipped, output, _code = _scan(tmp_path, build)
     assert "Bill incomplete: Yocto build at" in output
     assert "the Linux kernel" in output
+
+
+def test_no_walk_enters_the_inside_of_the_build(tmp_path: Path) -> None:
+    """The inside of a Buildroot build (package sources, host tools, target)
+    is pruned for every walk: on a real qemu_aarch64 build ~170 000 folders,
+    walked by every finder, 9:35 min with up to 219 s without output; pruned
+    10 s (measured 12.12.2026)."""
+    from jochwacht_sbom.buildroot_build import build_internals
+    from jochwacht_sbom.core import tree as walk
+
+    tree = _tree(tmp_path)
+    inside = build_internals(tree.parent)
+    assert set(inside) == {tree / "output" / "build", tree / "output" / "target", tree / "dl"}
+    everything = {p for p in tree.glob("**/meson.build")}
+    assert any("output/build" in p.as_posix() for p in everything)
+    try:
+        walk.prune(inside)
+        assert walk.entries(tree / "output" / "build") == []
+        pruned = set(walk.glob(tree, "**/meson.build"))
+        assert pruned == {p for p in everything if "output/build" not in p.as_posix()}
+    finally:
+        walk.reset_pruned()
+    # nothing pruned: exactly pathlib's glob
+    assert set(walk.glob(tree, "**/meson.build")) == everything

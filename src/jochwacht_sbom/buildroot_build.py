@@ -88,6 +88,39 @@ def _configured_builds(path: Path) -> list[Path]:
     return found
 
 
+#: The inside of a Buildroot output folder: package sources, host tools,
+#: the target root and the per-package copies. No walk of the scanned folder
+#: enters them (F26); the Buildroot reader takes them from the build's list.
+BUILD_INTERNALS = ("build", "host", "target", "staging", "per-package")
+
+
+def build_internals(path: Path) -> list[Path]:
+    """The folders of the configured Buildroot builds under *path* that no
+    walk enters: output/{build,host,target,...} and dl/ of an in-tree build,
+    the same of an O= folder, and of *path* when it is the output/ of an
+    in-tree build."""
+    from jochwacht_sbom.sbom.buildroot_show_info import tree_above
+
+    outputs: list[Path] = []
+    for root in _configured_builds(path):
+        if (root / "package").is_dir():          # in-tree: the tree around output/
+            outputs.append(root / "output")
+            if (root / "dl").is_dir() and _inside(root / "dl", path):
+                outputs.append(root / "dl")
+        else:
+            outputs.append(root)
+    if tree_above(path) is not None:
+        outputs.append(path)
+    found: list[Path] = []
+    for out in outputs:
+        if out.name == "dl":
+            found.append(out)
+            continue
+        found.extend(out / name for name in BUILD_INTERNALS
+                     if (out / name).is_dir() and _inside(out / name, path))
+    return found
+
+
 def find_buildroot_builds(path: Path) -> list[Path]:
     """The Buildroot build folders under *path* (none from outside it): those
     with Buildroot's SBOM in legal-info/ and the configured ones (F26)."""

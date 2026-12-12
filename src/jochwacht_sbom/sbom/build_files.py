@@ -704,6 +704,10 @@ class BuildrootPackage:
 def _sbom_candidates(build_dir: Path) -> tuple[list[Path], list[Path]]:
     """Where Buildroot's CycloneDX SBOM may lie, in order: (inside, refused).
 
+    Only legal-info/ of the build (in-tree output/legal-info, or legal-info of
+    an O= folder): output/build holds the unpacked sources of every package,
+    and some ship an SBOM of their own (OpenSSL's doc/sbom.cdx.json, measured
+    on a Buildroot 2026.02.3 build, F26), which is no list of the build.
     Only regular files inside *build_dir*, links resolved (no path out of
     what was handed in); a candidate pointing outside is returned apart so
     the caller can name it (nothing dropped silently).
@@ -712,7 +716,7 @@ def _sbom_candidates(build_dir: Path) -> tuple[list[Path], list[Path]]:
         build_dir / "output" / "legal-info" / "buildroot.cdx.json",
         build_dir / "legal-info" / "buildroot.cdx.json",
         *sorted(build_dir.glob("output/legal-info/*.cdx.json")),
-        *sorted(build_dir.glob("**/*.cdx.json")),
+        *sorted(build_dir.glob("legal-info/*.cdx.json")),
     ]
     found = [p for p in dict.fromkeys(candidates) if p.is_file()]
     return ([p for p in found if _within(p, build_dir)],
