@@ -184,16 +184,23 @@ CLIs for higher-fidelity results.
 plugins, Conan the `conanfile.py`, and these tools write into the project and
 download from the network as they do in a build. Use it only on code you
 trust — never on a pull request from a fork in CI. Without the flag no build
-code of the project is run, and the tools the default run calls do not use
-the network: `pkg-config`, `dpkg` and `rpm` for the versions of system
-libraries, and `go list`, which runs offline — it reads only your local Go
-module cache and never downloads a module or a toolchain (when something is
-missing there, the run says so).
+code of the project is run but one: in a Buildroot build (a folder with
+Buildroot's `.config`) the default run calls `make show-info`, which
+evaluates that build's makefiles to list its packages; `--no-make` turns it
+off — use it, like leaving out `--with-tools`, for code you do not trust and
+on pull requests from forks in CI. make gets only `PATH`, `HOME`, the
+locale, `TMPDIR` and `TZ` from your environment, no token. The tools the
+default run calls do not use the network: `make show-info`, `pkg-config`,
+`dpkg` and `rpm` for the versions of system libraries, and `go list`, which
+runs offline — it reads only your local Go module cache and never downloads
+a module or a toolchain (when something is missing there, the run says so).
 
 **Only the folder you give it.** A link that leads out of the scanned folder
 is not followed, and the run names it ("Not followed, a link out of the
 scanned folder: var/run"). A file or folder you may not read is named as not
-read; the run goes on.
+read; the run goes on. One exception, for `make show-info` in a Buildroot
+`O=` folder: make runs in the Buildroot tree that folder's Makefile names,
+also outside the scanned folder; `--no-make` keeps it out.
 
 **What the project states.** Licence and checksum come from the lockfile
 where it states them (npm: `license`, `integrity` as SHA-512), never looked
@@ -560,11 +567,21 @@ jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --send --yes               
   A checked-out git submodule of the list without a release tag on its
   commit takes its version from its files the same way; the commit stays
   `jochwacht:git-commit`,
-- **Yocto and Buildroot BUILD OUTPUT**: run the tool in your build
-  directory — it reads `deploy/images/**/*.manifest` (what is actually
-  in your image) resp. `legal-info/manifest.csv`. The recipe source
-  tree only says what *could* be built, so the build output is what
-  counts. The purl of a Yocto package names the recipe it was built from,
+- **Yocto and Buildroot BUILDS**: run the tool in your build
+  directory. Yocto: it reads `deploy/images/**/*.manifest` (what is
+  actually in your image). Buildroot: in the folder with Buildroot's
+  `.config` (the Buildroot tree, or the `O=` output folder) it runs
+  `make show-info` itself after a plain `make` and reads every package of
+  the configuration with its version, kernel and C library included (a
+  few seconds, no network); a `legal-info/buildroot.cdx.json` from
+  `make show-info | utils/generate-cyclonedx` is read first, and
+  `legal-info/manifest.csv` (`make legal-info`) last. `--no-make` keeps
+  `make` out: it executes the build's makefiles, so use it for build
+  folders you did not create. The build's own folders (`output/build`
+  with the unpacked package sources) are not read as your project. A list
+  without the Linux kernel or the C library ends with "Bill incomplete".
+  The recipe source tree only says what *could* be built, so the build
+  is what counts. The purl of a Yocto package names the recipe it was built from,
   read from the build's pkgdata: `libz1` is `pkg:yocto/zlib@1.2.11`.
   Without pkgdata, or for a package pkgdata does not name, there is no
   purl; the run counts those packages with the reason. The purl names the
