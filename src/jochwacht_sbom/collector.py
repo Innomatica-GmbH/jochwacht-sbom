@@ -18,7 +18,7 @@ import json
 import logging
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from itertools import chain
@@ -142,14 +142,18 @@ def _identity(name: str) -> str:
 
 
 def _buildroot_sources(path: Path, record_failure: Any) -> tuple[Path, ...]:
-    """The Buildroot source folders of in-tree builds under *path* (resolved).
+    """The Buildroot folders under *path* that are no product source (resolved).
 
     An in-tree build reads its packages from the build; the folder around it
     is Buildroot itself (kconfig's pkg-config probes for gtk+-2.0 and Qt5Core,
     utils/), not the product. suite-c measured six such phantom components on
-    zc706 (Abweichung 3). An O= build has no source inside: nothing skipped.
+    zc706 (Abweichung 3). The output folder of an O= build the same (F26):
+    output/build holds the unpacked source of every package, which the build
+    lists itself; read as projects it gave 68 components without version and
+    25 minutes without output (Befund 37).
     """
     from jochwacht_sbom.buildroot_build import find_buildroot_builds
+    from jochwacht_sbom.sbom.buildroot_show_info import buildroot_make_dir
 
     try:
         roots = find_buildroot_builds(path)
@@ -158,7 +162,8 @@ def _buildroot_sources(path: Path, record_failure: Any) -> tuple[Path, ...]:
         return ()
     return tuple(
         r.resolve() for r in roots
-        if (r / ".config").is_file() and (r / "package").is_dir()
+        if ((r / ".config").is_file() and (r / "package").is_dir())
+        or buildroot_make_dir(r) == r
     )
 
 
@@ -214,14 +219,18 @@ def _buildroot_own_version(root: Path) -> str:
 
 def _buildroot_build_components(
     path: Path, record_failure: Any, warnings: list[str], read_roots: list[Path],
-    products: list[tuple[str, str, str, str]],
+    products: list[tuple[str, str, str, str]], *, run_make: bool = False,
+    incomplete: list[str] | None = None, progress: Callable[[str], None] | None = None,
 ) -> list[CheckComponent]:
     """The packages and images of every Buildroot build under *path*.
 
     Read by the shared core (sbom/build_files.py via buildroot_build); the
     licence by the shared rule of TR-03183-2 §6.1 (licenses.buildroot_license).
-    Nothing here leaves the house: the build evidence sits in fields that are
-    excluded from the payload and from the upload.
+    *run_make*: a build without Buildroot's SBOM file is read through
+    `make show-info` (F26). A build whose list lacks the kernel or the C
+    library is named in *incomplete*. Nothing here leaves the house: the
+    build evidence sits in fields that are excluded from the payload and
+    from the upload.
     """
     from jochwacht_sbom.buildroot_build import (
         buildroot_license_texts,
@@ -229,6 +238,7 @@ def _buildroot_build_components(
         legal_info_of,
     )
     from jochwacht_sbom.sbom.build_files import BuildrootBuild, read_buildroot_build
+    from jochwacht_sbom.sbom.kernel_libc import kernel_libc_warning, missing_kernel_libc
     from jochwacht_sbom.sbom.licenses import buildroot_license
 
     builds: list[BuildrootBuild] = []
@@ -239,22 +249,43 @@ def _buildroot_build_components(
         record_failure("buildroot_build", "legal-info/buildroot.cdx.json", exc)
         return []
     for root in roots:
+        where = Path(os.path.relpath(root, path)).as_posix()
+        if progress is not None:
+            progress(f"Reading the Buildroot build at {where}"
+                     + (" (make show-info if needed)" if run_make else "") + " ...")
         # Per build (sicherheit-2 on a308e75): one broken build is recorded
         # and the healthy ones beside it stay in the bill.
         try:
             with _reader_warnings(warnings):
-                build = read_buildroot_build(root)
+                build = read_buildroot_build(root, run_make=run_make)
                 own = _buildroot_own_version(root) if build is not None else ""
         except Exception as exc:  # noqa: BLE001 — a reader defect, recorded, not fatal
             record_failure("buildroot_build", "legal-info/buildroot.cdx.json", exc)
             continue
         if build is None:
             continue
+        warnings.extend(f"Buildroot build at {where}: {w}" for w in build.warnings)
+        if not build.packages:
+            # F26: a configured build whose list was not read (--no-make, make
+            # missing or failing) replaces nothing: legal-info/manifest.csv of
+            # make legal-info is still read (path 3). Without it the bill is
+            # incomplete, and the closing line says so.
+            if incomplete is not None and not any(
+                    (root / sub / "manifest.csv").is_file()
+                    for sub in ("legal-info", "output/legal-info")):
+                incomplete.append(f"Buildroot build at {where}: its package list was not "
+                                  "read (see the build directory lines above)")
+            continue
         builds.append(build)
         roots_read.append(root)
         read_roots.append(root.resolve())
-        where = Path(os.path.relpath(root, path)).as_posix()
-        warnings.extend(f"Buildroot build at {where}: {w}" for w in build.warnings)
+        # F26: without the kernel or the C library the list is incomplete
+        missing = missing_kernel_libc({p.package.name for p in build.delivered_packages()})
+        if missing:
+            lack = kernel_libc_warning(f"Buildroot build at {where}", missing)
+            warnings.append(lack)
+            if incomplete is not None:
+                incomplete.append(lack)
         products.append((build.product_name, build.product_version, "buildroot", own))
     from jochwacht_sbom.sbom.classify import _purl_needs_cleaning, strip_control_chars
 
@@ -269,6 +300,8 @@ def _buildroot_build_components(
     out: list[CheckComponent] = []
     for build, built_at in zip(builds, roots_read, strict=True):
         legal_info = legal_info_of(built_at)
+        # where the package list was read: the SBOM file or make show-info
+        read_from = f"buildroot:{build.sources[0]}" if build.sources else "buildroot"
         for pb in build.packages:
             pkg = pb.package
             # TR-03183-2 §6.1 by Buildroot's manual (suite-c, coordination
@@ -279,7 +312,7 @@ def _buildroot_build_components(
             said = buildroot_license(pkg.licenses,
                                      texts=buildroot_license_texts(legal_info, folder))
             licence = clean(said.value) if said is not None else ""
-            origin = "buildroot:legal-info/buildroot.cdx.json"
+            origin = read_from
             if said is not None and said.evidence:
                 origin = f"{origin}; {clean(said.evidence)}"
             out.append(CheckComponent(
@@ -508,7 +541,7 @@ YOCTO_SCOPE_UNKNOWN = "the scope of delivery is unknown"
 
 def _yocto_build_components(
     path: Path, record_failure: Any, warnings: list[str], read_roots: list[Path],
-    products: list[tuple[str, str, str, str]],
+    products: list[tuple[str, str, str, str]], *, incomplete: list[str] | None = None,
 ) -> list[CheckComponent]:
     """The packages and images of every Yocto build under *path*.
 
@@ -521,6 +554,7 @@ def _yocto_build_components(
     (yocto-lizenz-pkgdata, coordination 14.11.2026).
     """
     from jochwacht_sbom.sbom.classify import strip_control_chars as clean
+    from jochwacht_sbom.sbom.kernel_libc import kernel_libc_warning, missing_kernel_libc
     from jochwacht_sbom.sbom.scanner import Dependency
     from jochwacht_sbom.sbom.yocto_recipe_purls import apply_recipe_purls
     from jochwacht_sbom.yocto_build import read_yocto_builds
@@ -550,6 +584,15 @@ def _yocto_build_components(
         warnings.extend(f"Yocto build at {Path(where).as_posix()}: {w}"
                         for w in [*build.warnings, *apply_recipe_purls(origin, read.tmp_dir)])
         products.append((build.product_name, build.product_version, "yocto", ""))
+        # F26: without the kernel or the C library the image's list is incomplete
+        missing = missing_kernel_libc(
+            {n for (n, _v), e in zip(read.packages, build.entries, strict=True)
+             if not e.excluded})
+        if missing:
+            lack = kernel_libc_warning(f"Yocto build at {Path(where).as_posix()}", missing)
+            warnings.append(lack)
+            if incomplete is not None:
+                incomplete.append(lack)
         for (raw_name, raw_version), entry, dep in zip(read.packages, build.entries, origin,
                                                        strict=True):
             name, version = clean(raw_name), clean(raw_version)
@@ -684,6 +727,8 @@ def collect_components(
     target_envs: list[TargetEnv] | None = None,
     build_cache: Path | None = None,   # #700: CMakeCache.txt of --build-dir
     build_dir: Path | None = None,     # #701: --build-dir itself (a Meson build)
+    run_make: bool = False,            # F26: `make show-info` in a Buildroot build
+    progress: Callable[[str], None] | None = None,
 ) -> tuple[list[CheckComponent], CheckStats]:
     """Collect deduplicated dependency metadata from a project directory.
 
@@ -691,6 +736,10 @@ def collect_components(
         path: Project root to scan.
         with_tools: Also run tier 1 (native CLI tools) of the pipeline.
         max_depth: Maximum directory depth for both detection paths.
+        run_make: Read a Buildroot build without its SBOM file through
+            `make show-info` (it executes the build's makefiles: the CLI on
+            the customer's own folder, never for foreign build folders).
+        progress: Told each phase as it starts, for the customer's screen.
 
     Returns:
         Tuple of (components sorted by insertion source, scan statistics).
@@ -719,9 +768,25 @@ def collect_components(
     from jochwacht_sbom.sbom.project_identity import is_own
     from jochwacht_sbom.sbom.skiplist import is_skipped
 
+    def _phase(line: str) -> None:
+        if progress is not None:
+            progress(line)
+
     own = _own_identities(path)
     own_dropped: set[str] = set()
     br_sources = _buildroot_sources(path, record_failure)
+    # F26: the output/ of an in-tree Buildroot build is no project; the build
+    # is the folder above it (with .config), said at the end
+    from jochwacht_sbom.sbom.buildroot_show_info import tree_above
+
+    incomplete: list[str] = []
+    above = tree_above(path)
+    if above is not None:
+        br_sources = (*br_sources, path.resolve())
+        incomplete.append(f"this folder is the output/ of the Buildroot build in {above}: "
+                          "run the tool in that folder, the one with .config")
+    _phase("Reading lockfiles and manifests ..."
+           + (f" (Buildroot folders left out: {len(br_sources)})" if br_sources else ""))
 
     # One CMake context for both paths: tool + program-module
     # classification must match scan_cmake / the suite reconciler exactly.
@@ -922,6 +987,7 @@ def collect_components(
         )
 
     # Path 2: build-file pipeline (deterministic tiers only).
+    _phase("Reading build files ...")
     tiers = set(_DEFAULT_TIERS | {_TOOL_TIER}) if with_tools else set(_DEFAULT_TIERS)
     build_files = [
         (p, kind) for p, kind in collect_build_files(path, max_depth=max_depth)
@@ -1038,11 +1104,12 @@ def collect_components(
     replaced_roots: list[Path] = []
     products: list[tuple[str, str, str, str]] = []
     build_comps = _buildroot_build_components(path, record_failure, build_warnings,
-                                              replaced_roots, products)
+                                              replaced_roots, products, run_make=run_make,
+                                              incomplete=incomplete, progress=progress)
     # Path 3b: a Yocto BUILD DIRECTORY (bitbake TMPDIR, 0.20, suite-d): its
     # packages replace the *.rootfs.manifest rows of the same build.
     yocto_comps = _yocto_build_components(path, record_failure, build_warnings,
-                                          replaced_roots, products)
+                                          replaced_roots, products, incomplete=incomplete)
     build_warnings.extend(_build_links_outside(path, max_depth=max_depth))
 
     # Path 3: Yocto/Buildroot BUILD OUTPUT — what is actually in the
@@ -1055,6 +1122,16 @@ def collect_components(
     except Exception as exc:  # noqa: BLE001 — a reader defect, recorded, not fatal
         record_failure("build_output", "deploy/images/*.manifest | legal-info/manifest.csv", exc)
         build_output_deps, build_output_sources = [], []
+    # F26: a Buildroot list read from legal-info/manifest.csv (no SBOM file,
+    # no show-info) gets the same kernel/libc check as the build's own list
+    from jochwacht_sbom.sbom.kernel_libc import kernel_libc_warning, missing_kernel_libc
+
+    manifest_rows = {d.name for d in build_output_deps if d.ecosystem == "buildroot"}
+    lacking = missing_kernel_libc(manifest_rows) if manifest_rows else []
+    if lacking:
+        said = kernel_libc_warning("Buildroot legal-info/manifest.csv", lacking)
+        build_warnings.append(said)
+        incomplete.append(said)
     # The same package and version from another tree is the same component:
     # listed once, the build's entry with its evidence wins.
     from_builds = {(_identity(c.name), c.version)
@@ -1182,6 +1259,7 @@ def collect_components(
         build_tool_version=strip_control_chars(products[0][3]) if len(products) == 1 else "",
         build_warnings=list(dict.fromkeys(strip_control_chars(w) for w in build_warnings)),
         yocto_scope_unknown=any(YOCTO_SCOPE_UNKNOWN in w for w in build_warnings),
+        build_incomplete=list(dict.fromkeys(strip_control_chars(w) for w in incomplete)),
         buildroot_source_skipped=[
             Path(os.path.relpath(src, path.resolve())).as_posix() for src in br_sources
         ],
