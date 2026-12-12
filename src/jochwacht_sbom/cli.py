@@ -208,6 +208,12 @@ _stdout = SafeConsole(soft_wrap=True)
 @click.option("--build-dir", type=click.Path(exists=True, file_okay=False, path_type=Path),
               default=None, help="The build folder to read (CMakeCache.txt, meson-info), also "
               "outside PATH; its path never enters the bill. Default: every one inside PATH.")
+@click.option("--make/--no-make", "run_make", default=True,
+              help="Buildroot: read a build without output/legal-info/buildroot.cdx.json by "
+              "running `make show-info` in it (the folder with .config): every package with "
+              "its version, kernel and C library included; a few seconds, no network. It "
+              "executes the build's makefiles: use --no-make for build folders you did not "
+              "create yourself.")
 def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     paths: tuple[Path, ...],
     send: bool,
@@ -232,14 +238,16 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
     no_declared_metadata: bool,
     url: str,
     build_dir: Path | None,
+    run_make: bool,
 ) -> None:
     """Read your build and write your bill of materials — locally.
 
     Scans PATH (default: current directory) for lockfiles and build files —
-    including CONFIGURED builds (CMakeCache.txt), Yocto/Buildroot build
-    output and unpacked Debian or Alpine images (the installed packages of
-    var/lib/dpkg/status resp. lib/apk/db/installed) — and writes a
-    CycloneDX SBOM next to you. The default run
+    including CONFIGURED builds (CMakeCache.txt), Yocto build output,
+    Buildroot builds (after a plain `make` the tool runs `make show-info`
+    itself, see --make) and unpacked Debian or Alpine images (the installed
+    packages of var/lib/dpkg/status resp. lib/apk/db/installed) — and writes
+    a CycloneDX SBOM next to you. The default run
     TRANSMITS NOTHING.
 
     --send sends that SBOM to your subscription; `jochwacht-sbom status`
@@ -260,7 +268,8 @@ def main(  # noqa: PLR0913 — CLI surface, mirrors documented flags
                             read=lambda one: _read_and_report(
                                 path=one, label=SendVersion.named(release, branch)[0],
                                 sbom_path=None, target_env=target_env, with_tools=with_tools,
-                                no_declared_metadata=no_declared_metadata)[:2])
+                                no_declared_metadata=no_declared_metadata,
+                                run_make=run_make)[:2])
         path = Path(".")
     try:
         if many is not None:
@@ -389,6 +398,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
     no_declared_metadata: bool = False,
     url: str,
     build_dir: Path | None = None,
+    run_make: bool = False,
     collected: Callable[[], tuple[list[CheckComponent], CheckStats]] | None = None,
 ) -> None:
     """Execute collect → write the SBOM → show → (offer to send).
@@ -443,7 +453,7 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
         components, stats, label = _read_and_report(
             path=path, label=label, sbom_path=sbom_path, target_env=target_env,
             with_tools=with_tools, no_declared_metadata=no_declared_metadata,
-            build_dir=build_dir)
+            build_dir=build_dir, run_make=run_make)
     else:
         # #606: several repositories, read one by one (multi_repo.py)
         components, stats = collected()
@@ -581,6 +591,7 @@ def _read_and_report(  # noqa: PLR0913 — one repository's part of the run
     with_tools: bool,
     no_declared_metadata: bool,
     build_dir: Path | None = None,
+    run_make: bool = False,
 ) -> tuple[list[CheckComponent], CheckStats, str]:
     """Read *path* and say what was found and what is missing (#606: once per
     repository); the label from git or the build when none is named."""
@@ -617,7 +628,9 @@ def _read_and_report(  # noqa: PLR0913 — one repository's part of the run
         sys.exit(2)
     components, stats = collect_components(
         path, with_tools=with_tools, include_declared_metadata=not no_declared_metadata,
-        target_envs=target_envs, build_cache=build_cache, build_dir=build_dir)
+        target_envs=target_envs, build_cache=build_cache, build_dir=build_dir,
+        run_make=run_make,
+        progress=lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True))
     if not label:
         # Without --release/--branch, and so without --send (Ivan, 07.12.2026):
         # the version the content states (the one git tag on HEAD, else the
@@ -769,6 +782,12 @@ def _read_and_report(  # noqa: PLR0913 — one repository's part of the run
             f"[red]Bill incomplete:[/red] embedded code this collector does not read "
             f"yet, not in the bill: {items} — declare what you ship of it in "
             "jochwacht-deps.yaml.", soft_wrap=True))
+    if stats.build_incomplete:
+        # F26 (Befund 37): a build whose list lacks the kernel or the C
+        # library is said at the very end, like every incomplete bill
+        lacking = "; ".join(fg(w) for w in stats.build_incomplete)
+        click.get_current_context().call_on_close(lambda: console.print(
+            f"[red]Bill incomplete:[/red] {lacking}", soft_wrap=True))
     for warning in stats.build_warnings:
         # What a build directory could not prove is said, never only logged
         # (SY1), also when nothing else was found: a Yocto build behind a
@@ -803,8 +822,8 @@ def _read_and_report(  # noqa: PLR0913 — one repository's part of the run
                 "For a container image: unpack it (docker export <container> | tar -x "
                 "-C rootfs) and run the check in rootfs.\n"
                 "For Yocto/Buildroot: run the check in your BUILD directory "
-                "(it reads deploy/images/*.manifest resp. "
-                "legal-info/manifest.csv), not in the recipe source tree.\n"
+                "(Yocto: the folder with tmp/deploy; Buildroot: the folder with "
+                ".config), not in the recipe source tree.\n"
                 "For proprietary components without a package manager: declare "
                 "them once in jochwacht-deps.yaml and re-run.\n"
                 "Adjust exclusions via a committed .jochwachtignore."

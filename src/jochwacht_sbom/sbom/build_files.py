@@ -719,7 +719,7 @@ def _sbom_candidates(build_dir: Path) -> tuple[list[Path], list[Path]]:
             [p for p in found if not _within(p, build_dir)])
 
 
-def _buildroot_sbom(build_dir: Path) -> tuple[Path | None, dict[str, object] | None, str]:
+def _buildroot_sbom_file(build_dir: Path) -> tuple[Path | None, dict[str, object] | None, str]:
     """(path, document, warning): the first candidate that is CycloneDX. An
     unreadable candidate ends the search with a warning, as in suite-b's import;
     a candidate refused for pointing outside is named in the warning."""
@@ -740,6 +740,45 @@ def _buildroot_sbom(build_dir: Path) -> tuple[Path | None, dict[str, object] | N
     return None, None, named
 
 
+def _buildroot_sbom(
+    build_dir: Path, *, run_make: bool = False,
+) -> tuple[Path | None, dict[str, object] | None, str, str]:
+    """(file, document, warning, origin) of the build's package list.
+
+    Order: Buildroot's own CycloneDX file in the build folder; else, when the
+    caller allows it (*run_make*), the list ``make show-info`` gives in the
+    configured build (F26: after a plain ``make`` no file exists; module
+    buildroot_show_info). *origin* names where the list was read, "" when
+    none was. A configured build whose list is not read is said, never
+    silent.
+    """
+    from jochwacht_sbom.sbom.buildroot_show_info import (
+        ORIGIN_SHOW_INFO,
+        BuildrootShowInfo,
+        buildroot_make_dir,
+        show_info_document,
+    )
+
+    path, data, note = _buildroot_sbom_file(build_dir)
+    if data is not None and path is not None:
+        return path, data, note, _rel(path, build_dir)
+    make_dir = buildroot_make_dir(build_dir)
+    if note.startswith("Failed to parse") or make_dir is None:
+        return None, None, note, ""
+    build = BuildrootShowInfo(make_dir)
+    if not run_make:
+        return None, None, "; ".join(w for w in (note, build.not_run()) if w), ""
+    result = build.run()
+    if result.info is None:
+        return None, None, "; ".join(w for w in (note, result.warning) if w), ""
+    src, _, _ = buildroot_source(build_dir)
+    version = (_source_version(src) if src is not None else "") or _config_version(build.config)
+    rel = _rel(make_dir, build_dir)
+    origin = ORIGIN_SHOW_INFO + ("" if rel == "." else f" ({rel})")
+    said = "; ".join(w for w in (note, build.not_built()) if w)
+    return None, show_info_document(result.info, version), said, origin
+
+
 def _rel(path: Path, root: Path) -> str:
     """*path* relative to *root* as written, without resolving links."""
     try:
@@ -750,7 +789,13 @@ def _rel(path: Path, root: Path) -> str:
 
 def buildroot_sbom_file(build_dir: Path) -> Path | None:
     """Buildroot's CycloneDX SBOM in the build folder (legal-info), or None."""
-    return _buildroot_sbom(build_dir)[0]
+    return _buildroot_sbom_file(build_dir)[0]
+
+
+def buildroot_sbom_origin(build_dir: Path, *, run_make: bool = False) -> str:
+    """Where the build's package list is read: the SBOM file relative to the
+    build folder, ``make show-info`` (F26), or "" when none is."""
+    return _buildroot_sbom(build_dir, run_make=run_make)[3]
 
 
 def _host_reason(comp: dict[str, object]) -> str:
@@ -813,15 +858,19 @@ def buildroot_package(comp: dict[str, object]) -> tuple[BuildrootPackage | None,
     ), (len(raw) - len(patches)) if isinstance(raw, list) else 0
 
 
-def buildroot_packages(build_dir: Path) -> tuple[list[BuildrootPackage], list[str]]:
+def buildroot_packages(
+    build_dir: Path, *, run_make: bool = False,
+) -> tuple[list[BuildrootPackage], list[str]]:
     """The components of Buildroot's own SBOM as records, and the warnings.
 
-    Nothing drops silently: a component without name and a patch without a
-    valid CycloneDX type are counted in a warning.
+    Without an SBOM file and with *run_make*: the list ``make show-info``
+    gives (F26). Nothing drops silently: a component without name and a
+    patch without a valid CycloneDX type are counted in a warning.
     """
-    path, data, note = _buildroot_sbom(build_dir)
-    if path is None or data is None:
+    path, data, note, origin = _buildroot_sbom(build_dir, run_make=run_make)
+    if data is None:
         return [], [note] if note else []
+    label = path.name if path is not None else origin
     packages: list[BuildrootPackage] = []
     nameless = dropped_patches = 0
     components = data.get("components")
@@ -836,18 +885,19 @@ def buildroot_packages(build_dir: Path) -> tuple[list[BuildrootPackage], list[st
         packages.append(pkg)
     warnings: list[str] = [note] if note else []
     if nameless:
-        warnings.append(f"{nameless} component(s) without name in {path.name} "
+        warnings.append(f"{nameless} component(s) without name in {label} "
                         "were not imported.")
     if dropped_patches:
         warnings.append(f"{dropped_patches} patch(es) without a valid CycloneDX type "
-                        f"in {path.name} were left out.")
+                        f"in {label} were left out.")
     # #731: the build's release as the distro of its purls (build_release.py)
     from dataclasses import replace
 
     from jochwacht_sbom.sbom.build_release import buildroot_configs, buildroot_release, with_distro
 
     # where Buildroot writes them, and buildroot.config beside the SBOM found (legal-info)
-    configs = [*buildroot_configs(build_dir), path.parent / "buildroot.config"]
+    configs = [*buildroot_configs(build_dir),
+               *([path.parent / "buildroot.config"] if path is not None else [])]
     release, why = buildroot_release(
         dict.fromkeys(c for c in configs if _within(c, build_dir)))
     if why and packages:
@@ -857,10 +907,10 @@ def buildroot_packages(build_dir: Path) -> tuple[list[BuildrootPackage], list[st
     return packages, warnings
 
 
-def buildroot_product(build_dir: Path) -> tuple[str, str]:
+def buildroot_product(build_dir: Path, *, run_make: bool = False) -> tuple[str, str]:
     """Name and version of the product from Buildroot's own SBOM
     (``metadata.component``, set by generate-cyclonedx --project-name)."""
-    doc = _buildroot_sbom(build_dir)[1]
+    doc = _buildroot_sbom(build_dir, run_make=run_make)[1]
     meta = doc.get("metadata") if isinstance(doc, dict) else None
     comp = meta.get("component") if isinstance(meta, dict) else None
     if isinstance(comp, dict) and isinstance(comp.get("name"), str):
@@ -1056,17 +1106,19 @@ class BuildrootBuild:
 
 
 def read_buildroot_build(
-    build_dir: Path, *, buildroot_source: Path | None = None,
+    build_dir: Path, *, buildroot_source: Path | None = None, run_make: bool = False,
 ) -> BuildrootBuild | None:
     """Buildroot's own SBOM plus what the build directory proves, composed once.
 
+    *run_make*: without an SBOM file, read the list ``make show-info`` gives
+    (F26); only for the customer's own build folder, never for foreign ones.
     None when the folder holds no Buildroot SBOM and nothing to say about it.
     """
-    packages, warnings = buildroot_packages(build_dir)
+    packages, warnings = buildroot_packages(build_dir, run_make=run_make)
     if not packages and not warnings:
         return None
-    sbom = buildroot_sbom_file(build_dir)
-    sources = [str(sbom.relative_to(build_dir))] if sbom is not None else []
+    origin = buildroot_sbom_origin(build_dir, run_make=run_make)
+    sources = [origin] if origin else []
     seen: set[tuple[str, bool, str, str]] = set()
     unique: list[BuildrootPackage] = []
     for pkg in packages:  # host and target apart even with one purl (F3)
@@ -1083,7 +1135,7 @@ def read_buildroot_build(
             package=pkg, files=e.files if e else [], unclassified=e.unclassified if e else 0,
             not_evidenced=e.not_evidenced if e else "", creator=e.creator if e else None,
             creator_gap=e.creator_gap if e else "", scope_reason=host_scope_reason(pkg)))
-    name, version = buildroot_product(build_dir)
+    name, version = buildroot_product(build_dir, run_make=run_make)
     return BuildrootBuild(
         product_name=name, product_version=version, packages=builds,
         images=ev.images if ev is not None else [],

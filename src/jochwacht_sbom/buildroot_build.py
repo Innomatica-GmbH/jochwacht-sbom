@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from jochwacht_sbom.sbom.build_files import BuildrootBuild, read_buildroot_build
 from jochwacht_sbom.sbom.buildoutput import find_build_output
+from jochwacht_sbom.sbom.buildroot_show_info import buildroot_make_dir
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,29 +47,76 @@ def _build_root(legal_info: Path, scanned: Path) -> Path | None:
     return out if _inside(out, scanned) else None
 
 
+#: How deep below the scanned folder a configured build is looked for (F26):
+#: the folder itself, a build folder in it (output/, build-arm/) and one
+#: level more (a project folder holding Buildroot and its O= folders).
+CONFIGURED_BUILD_DEPTH = 2
+#: Folders of a Buildroot tree or output that hold no further build below
+#: them; each is still checked itself (`make O=build` is a build).
+_NO_BUILD_BELOW = frozenset({"build", "dl", "host", "target", "staging", "per-package",
+                             "images", "package", "board", "configs", "support",
+                             "toolchain", "linux", "boot", "fs", "system", "utils",
+                             "docs", "arch", "legal-info", "node_modules"})
+
+
+def _configured_builds(path: Path) -> list[Path]:
+    """The configured Buildroot builds at most CONFIGURED_BUILD_DEPTH below
+    *path*: an in-tree Buildroot folder (.config, Makefile, package/) or an
+    O= output folder (.config and the Makefile Buildroot wrote there). After
+    a plain `make` there is no SBOM file; such a build is still a build
+    (F26). No link out of *path* is followed."""
+    found: list[Path] = []
+    level = [path]
+    for depth in range(CONFIGURED_BUILD_DEPTH + 1):
+        below: list[Path] = []
+        for folder in level:
+            if not _inside(folder, path):
+                continue
+            if buildroot_make_dir(folder) == folder:
+                found.append(folder)
+                continue          # a build holds no further build
+            if depth == CONFIGURED_BUILD_DEPTH or (
+                    folder != path and folder.name in _NO_BUILD_BELOW):
+                continue
+            try:
+                entries = sorted(folder.iterdir())
+            except OSError:
+                continue
+            below.extend(e for e in entries
+                         if e.is_dir() and not e.is_symlink() and not e.name.startswith("."))
+        level = below
+    return found
+
+
 def find_buildroot_builds(path: Path) -> list[Path]:
-    """The Buildroot build folders under *path* (none from outside it)."""
+    """The Buildroot build folders under *path* (none from outside it): those
+    with Buildroot's SBOM in legal-info/ and the configured ones (F26)."""
     _, legal_dirs = find_build_output(path)
     found: list[Path] = []
     for legal in legal_dirs:
         root = _build_root(legal, path)
         if root is not None and root not in found:
             found.append(root)
+    for root in _configured_builds(path):
+        if root not in found:
+            found.append(root)
     return found
 
 
 def read_buildroot_builds(
-    path: Path, *, buildroot_source: Path | None = None,
+    path: Path, *, buildroot_source: Path | None = None, run_make: bool = False,
 ) -> list[BuildrootBuild]:
     """Every Buildroot build under *path*, read by the shared core.
 
     *buildroot_source*: the Buildroot tree of an O= build outside *path*,
     read only if the build's output/Makefile names exactly it. Whoever scans
-    foreign build folders does not pass it.
+    foreign build folders does not pass it, nor *run_make* (`make show-info`
+    executes the build's makefiles).
     """
     builds: list[BuildrootBuild] = []
     for root in find_buildroot_builds(path):
-        build = read_buildroot_build(root, buildroot_source=buildroot_source)
+        build = read_buildroot_build(root, buildroot_source=buildroot_source,
+                                     run_make=run_make)
         if build is not None:
             builds.append(build)
     return builds
