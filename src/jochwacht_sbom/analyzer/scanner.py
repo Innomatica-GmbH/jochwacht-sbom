@@ -112,7 +112,7 @@ def collect_build_files(
     tree_top = path.resolve()
     build_trees = {
         cache.parent.resolve()
-        for cache in path.glob("**/CMakeCache.txt")
+        for cache in tree.glob(path, "**/CMakeCache.txt")   # F26: not into a build
         if tree.inside(cache, tree_top) and tree.is_file(cache)   # #327
     }
 
@@ -122,7 +122,7 @@ def collect_build_files(
 
     tree_root = path.resolve()
     for pattern, file_type in BUILD_FILE_PATTERNS:
-        for match in path.glob(pattern):
+        for match in tree.glob(path, pattern):
             if not match.is_file():
                 continue
             # Not a file that is a link out of the scanned tree, nor one
