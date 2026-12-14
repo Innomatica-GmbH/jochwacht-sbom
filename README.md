@@ -75,17 +75,19 @@ of this machine's packages. A **Zephyr** build (`west build`, also with
 sysbuild and mcuboot) decides what is in the image. The
 `compile_commands.json` of each image names every source compiled and
 every include folder; every Zephyr build folder found counts. A west project
-with neither is "not in the build". A west project or git submodule not
+the images compiled no source and no include folder of is "not in the
+build". A west project or git submodule not
 fetched is no entry at all. The package files of the tools, tests and docs
 inside the west workspace (pip, Cargo, npm, Go) are "not in the build" too;
 those of a project beside the workspace stay its own. A west project that
 states itself in `zephyr/module.yml` (`security: external-references`, as
 `west spdx` reads it) carries that version, CPE and purl
-(`tf-psa-crypto 1.1.1`, `cpe:2.3:a:trustedfirmware:tf-psa-crypto:1.1.1`),
+(`tf-psa-crypto 1.1.1`,
+`cpe:2.3:a:trustedfirmware:tf-psa-crypto:1.1.1:*:*:*:*:*:*:*`),
 with the commit west pinned as `jochwacht:git-commit`; the others carry the
 commit. Zephyr itself is an entry with the kernel version the image was
 built from (`build/<app>/zephyr/include/generated/zephyr/version.h`) and
-`cpe:2.3:o:zephyrproject:zephyr:4.5.0`; built from the release tag
+`cpe:2.3:o:zephyrproject:zephyr:4.5.0:*:*:*:*:*:*:*`; built from the release tag
 (`BUILD_VERSION v4.5.0`) its purl is
 `pkg:github/zephyrproject-rtos/zephyr@v4.5.0`, otherwise
 `pkg:generic/zephyr@4.5.0`. A build that does not state what it compiled (an

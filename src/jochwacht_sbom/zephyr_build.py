@@ -2,18 +2,17 @@
 
 Measured 14.12.2026 on Zephyr 4.5.0, ``samples/subsys/mgmt/mcumgr/smp_svr`` with
 Bluetooth and mcuboot (sysbuild) for ``nrf52840dk/nrf52840``, 12 of 84 west
-projects fetched: 0.25.2 read the west workspace and listed 638 entries, all 83
-projects of ``west.yml`` and the lockfiles of the tools and docs in the tree as
-``required`` (130 findings on the service, none of them in the image), and
-Zephyr itself only as ``pkg:generic/Zephyr`` without a version.
+projects fetched: 0.25.2 read the west workspace, 638 entries, 353 ``required``
+(all 83 projects of ``west.yml``, the lockfiles of the tools and docs; 130
+findings, none in the image), Zephyr only as ``pkg:generic/Zephyr``.
 
 What the build states instead, written by every Zephyr build:
 
 - ``domains.yaml`` of a sysbuild folder names its images (``smp_svr``,
   ``mcuboot``), each a build folder of its own below it.
 - ``compile_commands.json`` of an image names every source compiled and every
-  include folder: a west project with neither is not in the image (segger,
-  picolibc, cmsis and tf-psa-crypto-drivers were fetched and not built).
+  include folder: a west project with no source or folder there is not in it
+  (segger, picolibc, cmsis, tf-psa-crypto-drivers: fetched, not built).
 - ``zephyr/include/generated/zephyr/version.h`` holds the kernel version the
   image was built from (``KERNEL_VERSION_STRING "4.5.0"``, ``BUILD_VERSION
   v4.5.0``).
@@ -24,8 +23,9 @@ against ``.west/config``), so a build copied or mounted elsewhere is read the
 same. Every Zephyr build folder found is read; what one of them compiled is in
 the image. Without such a build folder nothing changes, and the output says
 that the workspace was read, not the image. A build that does not state what
-it compiled (an image of ``domains.yaml`` missing, ``compile_commands.json``
-unreadable, or naming nothing of the workspace) is not guessed from: the bill
+it compiled (an image of ``domains.yaml`` without its build folder,
+``compile_commands.json`` unreadable or naming nothing of the workspace, builds
+of several west workspaces) is not guessed from: the bill
 stays the workspace's, and the output says why.
 """
 
