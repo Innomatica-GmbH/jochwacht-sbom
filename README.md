@@ -71,7 +71,20 @@ the build". The version is asked only on the machine the run was made on,
 only of the `pkg-config` on your PATH (a tool the log names is never run),
 and in a cross build only with `PKG_CONFIG_LIBDIR`, your sysroot; a run of
 another machine or a cross build also stops the tool from taking versions
-of this machine's packages. Every build
+of this machine's packages. A **Zephyr** build (`west build`, also with
+sysbuild and mcuboot) decides what is in the image. Its
+`compile_commands.json` names every source compiled and every include
+folder of each image. A west project with neither is "not in the build". A
+west project or git submodule not fetched is no entry at all. The package
+files of the tools, tests and docs in the workspace (pip, Cargo, npm, Go)
+are "not in the build" too. Zephyr itself is an entry with the kernel version
+the image was built from (`build/<app>/zephyr/include/generated/zephyr/version.h`),
+`pkg:github/zephyrproject-rtos/zephyr@v4.5.0` and
+`cpe:2.3:o:zephyrproject:zephyr:4.5.0`. On Zephyr 4.5.0, smp_svr with
+Bluetooth and mcuboot for the nRF52840 DK, 12 west projects fetched, the
+bill went from 353 required entries to 9: zephyr, the 7 west projects both
+images compiled and the mbedTLS copy. Without a build folder the run says
+that it read the west workspace, not the image. Every build
 folder inside the scanned folder is read; one elsewhere you name with
 `--build-dir` (its path never enters the bill):
 
@@ -236,8 +249,11 @@ pnpm's own environment, is not the product.
 the run ends with "Go toolchain missing" — or, with a Go older than the
 `go` line asks for, "Go toolchain too old" and the version needed. go.sum is not a list of the build
 and is no longer read as one. The Go standard library stands as
-`pkg:golang/stdlib@<version>`, with the version of the toolchain or of
-`go.mod`, and where it came from.
+`pkg:golang/stdlib@<version>`, with the version `go.mod` fixes (its
+`toolchain` line, or a `go` line with three parts) and where it came from.
+A bare `go 1.22` fixes none: the entry has no version and the declared
+range `>=1.22`. The Go installed on the machine running the scan is never
+the version: it is not what your build uses.
 
 **JavaScript development packages.** A package only development needs is
 excluded. `package-lock.json` (v2, v3) states it per package (`dev`,
@@ -497,7 +513,8 @@ jochwacht-sbom ../firmware ../web-ui --release 3.0.0 --send --yes               
   MSBuild imports and central versions,
   `packages.config`) and more,
 - **Zephyr workspaces**: the `west.yml` module manifest — every module
-  with its pinned revision,
+  with its pinned revision; after `west build`, only what the image
+  compiled (see "After the build"),
 - **ESP-IDF, PlatformIO and Arduino**: `idf_component.yml` and the
   component manager's `dependencies.lock` (where it exists, it wins over the
   manifests in its folder and below), `lib_deps` in `platformio.ini` and in the files its
