@@ -59,15 +59,15 @@ def test_aufgeloest_via_go_list_deps(
                 '{"Standard": true}\n'
                 '{"Module": {"Path": "example.test/x", "Main": true}}\n'
             )
-        if args == ["env", "GOVERSION"]:
-            return True, "go1.21.6\n"
-        raise AssertionError(args)
+        raise AssertionError(args)     # #961: never "go env GOVERSION" for a version
 
     monkeypatch.setattr(sc, "_run_go", fake_run_go)
     deps = scan_go(tmp_path / "go.sum")
     names = sorted(d.name for d in deps)
     assert names == ["github.com/containous/mux", "golang.org/x/text", "stdlib"]
-    assert all(not d.versions_unresolved for d in deps)
+    assert all(not d.versions_unresolved for d in deps if d.name != "stdlib")
+    # "go 1.21" fixes no version of the standard library (#961)
+    assert [d.version for d in deps if d.name == "stdlib"] == [""]
     # The own main module (empty version) is not listed.
     assert "example.test/x" not in names
 
