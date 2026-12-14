@@ -90,8 +90,9 @@ built from (`build/<app>/zephyr/include/generated/zephyr/version.h`) and
 `pkg:github/zephyrproject-rtos/zephyr@v4.5.0`, otherwise
 `pkg:generic/zephyr@4.5.0`. A build that does not state what it compiled (an
 image of `domains.yaml` without its build folder, `compile_commands.json`
-unreadable or naming nothing of the workspace) is not guessed from: the
-bill lists the workspace, and the run says why. Without a build folder the
+unreadable or naming nothing of the workspace, builds of several west
+workspaces) is not guessed from: the bill lists the workspace, and the run
+says why. Without a build folder the
 run says that it read the west workspace, not the image. Every build
 folder inside the scanned folder is read; one elsewhere you name with
 `--build-dir` (its path never enters the bill):
