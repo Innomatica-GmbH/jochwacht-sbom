@@ -1171,6 +1171,16 @@ def collect_components(
     # component COUNT and the ecosystem list cover only real components; the
     # conditional ones are surfaced through stats.conditional.
     real = in_build_wins(_fold_library_targets(list(merged.values())) + build_comps + yocto_comps)
+    # #961: a Zephyr build says what is in the image; without one, the bill is
+    # the west workspace, and the output says so
+    from jochwacht_sbom.zephyr_build import WORKSPACE_ONLY, ZephyrBuild
+
+    zephyr = ZephyrBuild.find(path, cmake_ctx.cache_files, build_dir)
+    if zephyr is not None:
+        real, zephyr_said = zephyr.apply(real, path)
+        build_warnings.append(zephyr_said)
+    elif any(p.name == "west.yml" for p in manifest_files):
+        build_warnings.append(WORKSPACE_ONLY)
     components = real + conditional_comps
     ecosystems = sorted({c.ecosystem for c in real if c.ecosystem})
 
