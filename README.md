@@ -72,19 +72,27 @@ only of the `pkg-config` on your PATH (a tool the log names is never run),
 and in a cross build only with `PKG_CONFIG_LIBDIR`, your sysroot; a run of
 another machine or a cross build also stops the tool from taking versions
 of this machine's packages. A **Zephyr** build (`west build`, also with
-sysbuild and mcuboot) decides what is in the image. Its
-`compile_commands.json` names every source compiled and every include
-folder of each image. A west project with neither is "not in the build". A
-west project or git submodule not fetched is no entry at all. The package
-files of the tools, tests and docs in the workspace (pip, Cargo, npm, Go)
-are "not in the build" too. Zephyr itself is an entry with the kernel version
-the image was built from (`build/<app>/zephyr/include/generated/zephyr/version.h`),
-`pkg:github/zephyrproject-rtos/zephyr@v4.5.0` and
-`cpe:2.3:o:zephyrproject:zephyr:4.5.0`. On Zephyr 4.5.0, smp_svr with
-Bluetooth and mcuboot for the nRF52840 DK, 12 west projects fetched, the
-bill went from 353 required entries to 9: zephyr, the 7 west projects both
-images compiled and the mbedTLS copy. Without a build folder the run says
-that it read the west workspace, not the image. Every build
+sysbuild and mcuboot) decides what is in the image. The
+`compile_commands.json` of each image names every source compiled and
+every include folder; every Zephyr build folder found counts. A west project
+with neither is "not in the build". A west project or git submodule not
+fetched is no entry at all. The package files of the tools, tests and docs
+inside the west workspace (pip, Cargo, npm, Go) are "not in the build" too;
+those of a project beside the workspace stay its own. A west project that
+states itself in `zephyr/module.yml` (`security: external-references`, as
+`west spdx` reads it) carries that version, CPE and purl
+(`tf-psa-crypto 1.1.1`, `cpe:2.3:a:trustedfirmware:tf-psa-crypto:1.1.1`),
+with the commit west pinned as `jochwacht:git-commit`; the others carry the
+commit. Zephyr itself is an entry with the kernel version the image was
+built from (`build/<app>/zephyr/include/generated/zephyr/version.h`) and
+`cpe:2.3:o:zephyrproject:zephyr:4.5.0`; built from the release tag
+(`BUILD_VERSION v4.5.0`) its purl is
+`pkg:github/zephyrproject-rtos/zephyr@v4.5.0`, otherwise
+`pkg:generic/zephyr@4.5.0`. A build that does not state what it compiled (an
+image of `domains.yaml` without its build folder, `compile_commands.json`
+unreadable or naming nothing of the workspace) is not guessed from: the
+bill lists the workspace, and the run says why. Without a build folder the
+run says that it read the west workspace, not the image. Every build
 folder inside the scanned folder is read; one elsewhere you name with
 `--build-dir` (its path never enters the bill):
 
