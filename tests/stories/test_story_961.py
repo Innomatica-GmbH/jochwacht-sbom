@@ -116,6 +116,8 @@ def test_the_tools_of_the_workspace_are_not_required(bill: Any, tmp_path: Path) 
     tools = [c for c in run.components
              if c["purl"].split("/", 1)[0] in ("pkg:pypi", "pkg:cargo", "pkg:golang", "pkg:npm")]
     assert len(tools) > 200
+    assert {c["purl"].split("/", 1)[0] for c in tools} == {
+        "pkg:pypi", "pkg:cargo", "pkg:golang", "pkg:npm"}
     assert all(scope(c) == "excluded" for c in tools)
     (stdlib,) = _named(run, "stdlib")
     # mcuboot's go.mod says "go 1.14": no version, never the Go of this machine
@@ -130,6 +132,26 @@ def test_a_build_folder_outside_the_workspace(bill: Any, tmp_path: Path) -> None
     run = bill(ws, "--build-dir", str(build))
     assert run.exit_code == 0, run.output
     assert {c["name"] for c in run.components if scope(c) != "excluded"} == BUILT
+
+
+def test_a_build_dir_inside_the_scanned_folder_is_read_once(bill: Any, tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    run = bill(ws, "--build-dir", str(ws / "build" / "smp_svr"))
+    assert "(images: smp_svr, mcuboot):" in run.output
+    (segger,) = _named(run, "segger")
+    assert props(segger)["jochwacht:not-in-build"].count("compile_commands.json") == 2
+
+
+def test_builds_of_two_workspaces_are_not_guessed_from(bill: Any, tmp_path: Path) -> None:
+    """Which workspace fetched what is not one question: the bill is the
+    workspaces', and the run says why."""
+    _workspace(tmp_path / "mono" / "a")
+    _workspace(tmp_path / "mono" / "b")
+    run = bill(tmp_path / "mono")
+    assert run.exit_code == 0, run.output
+    assert "the builds come from several west workspaces" in run.output
+    assert not any("compiled nothing of it" in props(c).get("jochwacht:not-shipped-reason", "")
+                   for c in run.components)
 
 
 def test_two_build_folders_are_one_image_set(bill: Any, tmp_path: Path) -> None:

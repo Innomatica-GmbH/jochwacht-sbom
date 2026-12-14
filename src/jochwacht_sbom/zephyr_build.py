@@ -152,6 +152,8 @@ class ZephyrBuild:
         folders = [(root / f).parent for f in cache_files]
         if build_dir is not None:
             folders.insert(0, build_dir)
+        # --build-dir inside the scanned folder is one of them: read once
+        folders = list({f.resolve(): f for f in reversed(folders)}.values())[::-1]
         images: list[ZephyrImage] = []
         labels: list[str] = []
         missing: list[str] = []
@@ -168,6 +170,13 @@ class ZephyrBuild:
         if not images or workspace is None:
             return None
         build = cls(", ".join(labels), images, workspace)
+        # builds of several west workspaces: which one fetched what is not
+        # one question; nothing is guessed
+        others = {w.topdir for w in (WestWorkspace.around(i.folder) for i in images) if w}
+        if len(others | {workspace.topdir}) > 1:
+            build.unread = UNREAD.format(label=build.label,
+                                         why="the builds come from several west workspaces")
+            return build
         build.built = build._built_folders()
         missing += [f"{i.label}: {i.missing}" for i in images if i.missing]
         missing += [f"{i.label}: compile_commands.json names no file of {workspace.zephyr_base}"
@@ -264,16 +273,14 @@ class ZephyrBuild:
                     left_out += 1              # not fetched: no part of anything
                     continue
                 if not self.compiled(folder):
-                    unbuilt += 1
-                    self._exclude(comp, UNBUILT_WHY, evidence)
+                    unbuilt += self._exclude(comp, UNBUILT_WHY, evidence)
                 if comp.ecosystem == "github" and "git-submodule-path" not in props \
                         and folder in projects.values() and self._stated(comp, folder):
                     stated.add(folder)
             if "copied-source" in props:
                 copies[id(comp)] = folder or ""
             elif self._tooling(comp, found_in(comp)):
-                tooling += 1
-                self._exclude(comp, TOOLING_WHY, evidence)
+                tooling += self._exclude(comp, TOOLING_WHY, evidence)
             out.append(comp)
         # the copy of a west project that states itself is that project: one row
         out = [c for c in out if copies.get(id(c)) not in stated]
@@ -321,7 +328,8 @@ class ZephyrBuild:
         cpe, purl = self.workspace.references(folder)
         if not cpe:
             return False
-        comp.properties.setdefault("git-commit", comp.version)
+        if comp.version:
+            comp.properties.setdefault("git-commit", comp.version)
         comp.version, comp.local_cpe = cpe.split(":")[5], cpe
         comp.local_purl = purl or comp.local_purl
         comp.properties[EVIDENCE_VERSION] = (f"{folder}/zephyr/module.yml: "
@@ -329,12 +337,14 @@ class ZephyrBuild:
         return True
 
     @staticmethod
-    def _exclude(comp: CheckComponent, why: str, evidence: str) -> None:
+    def _exclude(comp: CheckComponent, why: str, evidence: str) -> bool:
+        """Mark *comp* not in the build; False when another reason already
+        excludes it (that reason stays)."""
         if comp.scope == "excluded":
-            return                             # its own reason stays
+            return False
         comp.scope, comp.scope_reason = "excluded", not_in_build_reason(why)
         comp.properties[NOT_IN_BUILD] = evidence
+        return True
 
 
-__all__ = ["TOOLING_WHY", "UNBUILT_WHY", "UNREAD", "WORKSPACE_ONLY", "ZephyrBuild",
-           "ZephyrImage"]
+__all__ = ["TOOLING_WHY", "UNBUILT_WHY", "UNREAD", "WORKSPACE_ONLY", "ZephyrBuild", "ZephyrImage"]

@@ -85,8 +85,12 @@ class WestWorkspace:
             imported = spec.get("file") if isinstance(spec, dict) else spec
             name = str(imported) if isinstance(imported, str) and \
                 imported.lower() != "true" else "west.yml"
+            # import: {path-prefix: deps}: the imported projects lie below it
+            prefix = str(spec.get("path-prefix") or "").strip("/") \
+                if isinstance(spec, dict) else ""
             for sub in _projects_of(self.topdir / folder / name):
-                out.setdefault(str(sub["name"]), str(sub.get("path") or sub["name"]).strip("/"))
+                where = str(sub.get("path") or sub["name"]).strip("/")
+                out.setdefault(str(sub["name"]), f"{prefix}/{where}" if prefix else where)
         return out
 
     def repositories(self) -> list[str]:

@@ -12,10 +12,12 @@ The archive keeps real files of it, unchanged but for the paths of the
 machine: the build's own files (domains.yaml, the caches, build.ninja,
 compile_commands.json, zephyr_modules.txt, version.h of both images), the
 manifest, one real file of each fetched project (its zephyr/module.yml), the
-files that make mbedTLS a known copied library (library/ssl_tls.c and the
-header with its version), the CMakeLists.txt of the sample, and the package
+header holding the mbedTLS version, the CMakeLists.txt of the sample, and the package
 files of the tools that gave the noise (requirements of zephyr and mcuboot,
-mcuboot's Cargo and go.mod, its .gitmodules with the submodules not fetched).
+mcuboot's Cargo and go.mod, its .gitmodules with the submodules not fetched,
+the npm files of zephyr's CI scripts). ``library/ssl_tls.c`` of mbedTLS
+stands empty: its presence alone marks the folder as the known copied library
+(sbom/copied.py), and the archive carries no third-party source.
 Paths of the build machine become ``/work/…`` and ``/home/user``: the test
 reads the build from another folder than the recorded one, as a CI does.
 
@@ -37,12 +39,13 @@ FILES = [
     "zephyr/scripts/requirements-base.txt",
     "zephyr/doc/requirements.txt",
     "modules/crypto/mbedtls/include/mbedtls/build_info.h",
-    "modules/crypto/mbedtls/library/ssl_tls.c",
     "bootloader/mcuboot/go.mod",
     "bootloader/mcuboot/Cargo.toml",
     "bootloader/mcuboot/Cargo.lock",
     "bootloader/mcuboot/.gitmodules",
     "bootloader/mcuboot/scripts/requirements.txt",
+    "zephyr/scripts/ci/package.json",
+    "zephyr/scripts/ci/package-lock.json",
     "build/smp_svr/CMakeCache.txt",
     "build/smp_svr/domains.yaml",
     "build/smp_svr/build.ninja",
@@ -73,6 +76,9 @@ def main(workspace: Path, out: Path) -> None:
             info = tarfile.TarInfo(f"ws/{rel}")
             info.size, info.mode, info.mtime = len(data), 0o644, 0
             tar.addfile(info, io.BytesIO(data))
+        info = tarfile.TarInfo("ws/modules/crypto/mbedtls/library/ssl_tls.c")
+        info.size, info.mode, info.mtime = 0, 0o644, 0
+        tar.addfile(info, io.BytesIO(b""))
         for rel in EMPTY:
             info = tarfile.TarInfo(f"ws/{rel}")
             info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, 0
