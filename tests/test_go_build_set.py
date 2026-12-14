@@ -240,8 +240,6 @@ def test_with_go_only_the_built_modules_stand(tmp_path: Path,
             return True, "main\texample.test/router\n"
         if args[:3] == ["list", "-deps", "-json"]:
             return True, '{"Module": {"Path": "golang.org/x/net", "Version": "v0.24.0"}}\n'
-        if args == ["env", "GOVERSION"]:
-            return True, "go1.22.7\n"
         raise AssertionError(args)
 
     monkeypatch.setattr(sc, "_run_go", fake_run_go)

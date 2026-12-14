@@ -84,13 +84,16 @@ def test_with_go_the_bill_is_the_built_set(
     assert not any("%2F" in c["purl"] for c in _golang(b))
     assert "pkg:golang/github.com/miekg/dns@" + built["github.com/miekg/dns"] in {
         c["purl"] for c in _golang(b)}
-    assert not any("jochwacht:version-unresolved" in props(c) for c in _golang(b))
+    # the modules built; the standard library has its own rule below
+    assert not any("jochwacht:version-unresolved" in props(c) for c in _golang(b)
+                   if c["name"] != "stdlib")
     # 369, #961: the standard library at the version go.mod fixes, never the
-    # Go of the machine running the scan
+    # Go of the machine running the scan; coredns v1.11.3 says "go 1.21",
+    # which fixes none
     stdlib = next(c for c in _golang(b) if c["name"] == "stdlib")
-    source = props(stdlib).get("jochwacht:go-version-source", "")
-    assert not source.startswith("the Go toolchain of the scan")
-    assert source.startswith("go.mod: ") if stdlib.get("version") else not source
+    assert "version" not in stdlib and stdlib["purl"] == "pkg:golang/stdlib"
+    assert "jochwacht:go-version-source" not in props(stdlib)
+    assert props(stdlib)["jochwacht:declared-range"] == ">=1.21"
     assert "Go toolchain missing" not in b.output
     valid_cyclonedx(b.doc)
 

@@ -178,6 +178,10 @@ class Dependency(BaseModel):
     #: (a PlatformIO library for some boards: env:<board> each); then
     #: ``condition`` is their plain-text join, for the run and the upload.
     conditions: list[str] = Field(default_factory=list)
+    #: #961: the folder the file naming it lies in (the walk sets it), so a
+    #: build can tell the package files of its workspace from the others.
+    #: Never written to the bill.
+    folder: str = ""
 
     # ------------------------------------------------------------------
     # BSI TR-03183-2 v2.1.0 metadata (all optional, populated on demand)
@@ -2347,7 +2351,7 @@ def go_stdlib(directory: Path) -> Dependency | None:
     as OSV names it, #369). Its version is the one the project fixes: the
     ``toolchain`` line of go.mod, else a three-part ``go`` line. Never the Go
     of the machine running the scan (#961: go1.22.2 of the scanning machine
-    gave 82 findings on a Zephyr workspace whose go.mod says ``go 1.21``). A
+    gave 82 findings on a Zephyr workspace whose go.mod says ``go 1.14``). A
     bare ``go 1.22`` gives no version: the component stays, with the floor
     and the note that the version is not resolved."""
     text = _go_text(directory / "go.mod", directory)
@@ -3897,6 +3901,8 @@ def scan_directory_recursive(
                     dep.scope = "excluded"
                     dep.scope_reason = dep.scope_reason or material_reason(sub_folder)
                     dep.properties.setdefault("excluded-folder", sub_folder)
+        for dep in found:
+            dep.folder = dep.folder or str(resolved)    # #961
         all_deps.extend(found)
 
         # Recurse into subdirectories

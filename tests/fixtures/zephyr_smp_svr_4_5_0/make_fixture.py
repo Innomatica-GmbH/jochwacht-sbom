@@ -12,7 +12,8 @@ The archive keeps real files of it, unchanged but for the paths of the
 machine: the build's own files (domains.yaml, the caches, build.ninja,
 compile_commands.json, zephyr_modules.txt, version.h of both images), the
 manifest, one real file of each fetched project (its zephyr/module.yml), the
-copied mbedTLS header, the CMakeLists.txt of the sample, and the package
+files that make mbedTLS a known copied library (library/ssl_tls.c and the
+header with its version), the CMakeLists.txt of the sample, and the package
 files of the tools that gave the noise (requirements of zephyr and mcuboot,
 mcuboot's Cargo and go.mod, its .gitmodules with the submodules not fetched).
 Paths of the build machine become ``/work/…`` and ``/home/user``: the test
@@ -36,6 +37,7 @@ FILES = [
     "zephyr/scripts/requirements-base.txt",
     "zephyr/doc/requirements.txt",
     "modules/crypto/mbedtls/include/mbedtls/build_info.h",
+    "modules/crypto/mbedtls/library/ssl_tls.c",
     "bootloader/mcuboot/go.mod",
     "bootloader/mcuboot/Cargo.toml",
     "bootloader/mcuboot/Cargo.lock",

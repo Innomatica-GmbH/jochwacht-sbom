@@ -859,6 +859,8 @@ def collect_components(
     # count as build files too — a read west.yml is a build system found,
     # even when no component of it survives the filters.
     manifest_files: list[Path] = []
+    # #961: the folders the files naming a component lie in
+    found_in: dict[tuple[str, str], set[str]] = {}
     from jochwacht_sbom.embedded import copied_components
 
     for dep in chain(scan_directory_recursive(
@@ -899,6 +901,7 @@ def collect_components(
         key = (_identity(dep.name), dep.version)
         if dep.ecosystem in PURL_IDENTITY and dep.purl:
             key = ("purl:" + dep.purl, dep.version)        # #519
+        found_in.setdefault(key, set()).add(dep.folder)    # #961
         if key in merged:
             continue
         # A tool / program-only Find module the scanner already marked
@@ -1176,8 +1179,11 @@ def collect_components(
     from jochwacht_sbom.zephyr_build import WORKSPACE_ONLY, ZephyrBuild
 
     zephyr = ZephyrBuild.find(path, cmake_ctx.cache_files, build_dir)
-    if zephyr is not None:
-        real, zephyr_said = zephyr.apply(real, path)
+    if zephyr is not None and zephyr.unread:
+        build_warnings.append(zephyr.unread)
+    elif zephyr is not None:
+        folders = {id(c): found_in.get(k, set()) for k, c in merged.items()}
+        real, zephyr_said = zephyr.apply(real, path, lambda c: folders.get(id(c), set()))
         build_warnings.append(zephyr_said)
     elif any(p.name == "west.yml" for p in manifest_files):
         build_warnings.append(WORKSPACE_ONLY)
