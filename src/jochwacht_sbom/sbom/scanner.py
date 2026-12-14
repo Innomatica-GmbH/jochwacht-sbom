@@ -178,6 +178,10 @@ class Dependency(BaseModel):
     #: (a PlatformIO library for some boards: env:<board> each); then
     #: ``condition`` is their plain-text join, for the run and the upload.
     conditions: list[str] = Field(default_factory=list)
+    #: #961: the folder the file naming it lies in (the walk sets it), so a
+    #: build can tell the package files of its workspace from the others.
+    #: Never written to the bill.
+    folder: str = ""
 
     # ------------------------------------------------------------------
     # BSI TR-03183-2 v2.1.0 metadata (all optional, populated on demand)
@@ -2342,24 +2346,21 @@ def _go_needs_newer(directory: Path) -> str:
             "the collector never lets go download one")
 
 
-def go_stdlib(directory: Path, *, toolchain_used: bool) -> Dependency | None:
+def go_stdlib(directory: Path) -> Dependency | None:
     """The Go standard library as a component (``pkg:golang/stdlib@1.22.4``,
-    as OSV names it, #369). Its version: the toolchain that resolved the
-    build; else the ``toolchain`` line of go.mod; else a three-part ``go``
-    line. A bare ``go 1.22`` gives no version: the component stays, with
-    the floor and the note that the version is not resolved."""
+    as OSV names it, #369). Its version is the one the project fixes: the
+    ``toolchain`` line of go.mod, else a three-part ``go`` line. Never the Go
+    of the machine running the scan (#961: go1.22.2 of the scanning machine
+    gave 82 findings on a Zephyr workspace whose go.mod says ``go 1.14``). A
+    bare ``go 1.22`` gives no version: the component stays, with the floor
+    and the note that the version is not resolved."""
     text = _go_text(directory / "go.mod", directory)
     if text is None:
         return None
     mod = parse_go_mod(text)
     go_line, toolchain = str(mod["go"]), str(mod["toolchain"])
     version, source = "", ""
-    if toolchain_used:
-        ok, out = _run_go(["env", "GOVERSION"], directory)
-        found = out.strip()
-        if ok and re.fullmatch(r"go\d+\.\d+(\.\d+)?", found):
-            version, source = found[2:], f"the Go toolchain of the scan ({found})"
-    if not version and re.fullmatch(r"go\d+\.\d+\.\d+", toolchain):
+    if re.fullmatch(r"go\d+\.\d+\.\d+", toolchain):
         version, source = toolchain[2:], f"go.mod: toolchain {toolchain}"
     if not version and re.fullmatch(r"\d+\.\d+\.\d+", go_line):
         version, source = go_line, f"go.mod: go {go_line}"
@@ -2624,7 +2625,7 @@ def scan_go(path: Path) -> list[Dependency]:
                 dep.versions_unresolved_why = why
             logger.info("go.mod fallback: %d modules in %s (versions unresolved)",
                         len(deps), directory)
-    stdlib = go_stdlib(directory, toolchain_used=resolved is not None)
+    stdlib = go_stdlib(directory)
     if stdlib is not None:
         if resolved is None and stdlib.versions_unresolved:
             stdlib.versions_unresolved_why = _go_failure[0] if _go_failure else ""
@@ -3900,6 +3901,8 @@ def scan_directory_recursive(
                     dep.scope = "excluded"
                     dep.scope_reason = dep.scope_reason or material_reason(sub_folder)
                     dep.properties.setdefault("excluded-folder", sub_folder)
+        for dep in found:
+            dep.folder = dep.folder or str(resolved)    # #961
         all_deps.extend(found)
 
         # Recurse into subdirectories
