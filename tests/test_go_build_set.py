@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -196,10 +195,10 @@ def test_the_bill_is_valid_cyclonedx(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("go") is None, reason="needs a Go toolchain")
-def test_with_real_go_the_standard_library_is_the_toolchain(tmp_path: Path) -> None:
-    """The real path: go list on a module without dependencies, offline."""
-    local = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True,
-                           check=True).stdout.strip()
+def test_with_real_go_the_standard_library_is_never_the_toolchain(tmp_path: Path) -> None:
+    """The real path: go list on a module without dependencies, offline. The
+    Go of the scanning machine is no version of the project (#961: go1.22.2
+    gave 82 findings on a go.mod saying "go 1.14"): "go 1.21" fixes none."""
     proj = tmp_path / "tool"
     proj.mkdir()
     (proj / "go.mod").write_text("module example.test/tool\n\ngo 1.21\n", encoding="utf-8")
@@ -208,9 +207,9 @@ def test_with_real_go_the_standard_library_is_the_toolchain(tmp_path: Path) -> N
         encoding="utf-8")
     doc, output = _bill(proj)
     stdlib = next(c for c in doc["components"] if c["name"] == "stdlib")
-    assert stdlib["version"] == local[2:]
-    assert _props(stdlib)["jochwacht:go-version-source"] == (
-        f"the Go toolchain of the scan ({local})")
+    assert "version" not in stdlib and stdlib["purl"] == "pkg:golang/stdlib"
+    assert "jochwacht:go-version-source" not in _props(stdlib)
+    assert _props(stdlib)["jochwacht:declared-range"] == ">=1.21"
     assert "Go toolchain missing" not in output
 
 
@@ -241,8 +240,6 @@ def test_with_go_only_the_built_modules_stand(tmp_path: Path,
             return True, "main\texample.test/router\n"
         if args[:3] == ["list", "-deps", "-json"]:
             return True, '{"Module": {"Path": "golang.org/x/net", "Version": "v0.24.0"}}\n'
-        if args == ["env", "GOVERSION"]:
-            return True, "go1.22.7\n"
         raise AssertionError(args)
 
     monkeypatch.setattr(sc, "_run_go", fake_run_go)

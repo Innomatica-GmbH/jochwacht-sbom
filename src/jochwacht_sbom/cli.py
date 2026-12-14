@@ -31,7 +31,7 @@ from jochwacht_sbom import __version__, api, diagnosis, embedded, env, filenames
 from jochwacht_sbom.collector import collect_components
 from jochwacht_sbom.core.exceptions import JochwachtError
 from jochwacht_sbom.core.log import SafeConsole, fg
-from jochwacht_sbom.sbom.build_folder import cmake_cache
+from jochwacht_sbom.sbom.build_folder import cmake_cache, is_not_in_build
 from jochwacht_sbom.sbom_out import (
     SPEC_VERSION,
     SPEC_VERSIONS,
@@ -977,7 +977,18 @@ def _read_and_report(  # noqa: PLR0913 — one repository's part of the run
     # development material (#300: querybook requirements/dev.txt): the
     # project's own word, never "no target environment".
     benannt_aus = sum(1 for c in components if c.scope == "excluded" and c.scope_reason
-                      and not _marker_reason(c.scope_reason))
+                      and not _marker_reason(c.scope_reason)
+                      and not is_not_in_build(c.scope_reason))
+    # #700/#961: what the configured build did not take is no development
+    # material the project names (a Zephyr workspace: 280 tool packages)
+    nicht_gebaut = sum(1 for c in components
+                       if c.scope == "excluded" and is_not_in_build(c.scope_reason))
+    if nicht_gebaut:
+        console.print(
+            f"[dim]{nicht_gebaut} component(s) marked scope=excluded as not in the "
+            f"build: the configured build did not take them — listed, never gating. "
+            f"The reason is in the bill as jochwacht:not-shipped-reason.[/dim]"
+        )
     if benannt_aus:
         console.print(
             f"[dim]{benannt_aus} component(s) marked scope=excluded as development "

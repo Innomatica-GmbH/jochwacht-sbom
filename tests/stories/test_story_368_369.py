@@ -71,12 +71,11 @@ def _without_go(tmp_path: Path) -> dict[str, str]:
 
 
 @pytest.mark.skipif(shutil.which("go") is None, reason="needs the Go toolchain")
-def test_with_go_the_bill_is_the_built_set_and_the_toolchain(
+def test_with_go_the_bill_is_the_built_set(
         coredns: Path, bill: Any) -> None:
     built = {ln.split()[0]: ln.split()[1].removeprefix("v") for ln in _go(
         "list", "-deps", "-f", "{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}"
         "{{end}}{{end}}", "./...", cwd=coredns).splitlines() if ln.strip()}
-    goversion = _go("env", "GOVERSION", cwd=coredns).strip()
     b = bill(coredns)
     assert b.exit_code == 0, b.output
     mods = {c["name"]: c.get("version") for c in _golang(b) if c["name"] != "stdlib"}
@@ -85,12 +84,16 @@ def test_with_go_the_bill_is_the_built_set_and_the_toolchain(
     assert not any("%2F" in c["purl"] for c in _golang(b))
     assert "pkg:golang/github.com/miekg/dns@" + built["github.com/miekg/dns"] in {
         c["purl"] for c in _golang(b)}
-    assert not any("jochwacht:version-unresolved" in props(c) for c in _golang(b))
-    # 369: the standard library of the toolchain that would build it
+    # the modules built; the standard library has its own rule below
+    assert not any("jochwacht:version-unresolved" in props(c) for c in _golang(b)
+                   if c["name"] != "stdlib")
+    # 369, #961: the standard library at the version go.mod fixes, never the
+    # Go of the machine running the scan; coredns v1.11.3 says "go 1.21",
+    # which fixes none
     stdlib = next(c for c in _golang(b) if c["name"] == "stdlib")
-    assert stdlib["purl"] == f"pkg:golang/stdlib@{goversion.removeprefix('go')}"
-    assert props(stdlib)["jochwacht:go-version-source"] == (
-        f"the Go toolchain of the scan ({goversion})")
+    assert "version" not in stdlib and stdlib["purl"] == "pkg:golang/stdlib"
+    assert "jochwacht:go-version-source" not in props(stdlib)
+    assert props(stdlib)["jochwacht:declared-range"] == ">=1.21"
     assert "Go toolchain missing" not in b.output
     valid_cyclonedx(b.doc)
 
