@@ -71,7 +71,7 @@ def test_the_local_bill_carries_the_delivered_file(tmp_path: Path) -> None:
     assert files[0]["type"] == "file"
     assert files[0]["hashes"][0]["alg"] == "SHA-512"
     props = _props(files[0])
-    assert props["bsi:component:executable"] == "true"
+    assert props["bsi:component:executable"] == "executable"
     assert props["jochwacht:evidence:path"] == "bin/busybox"
     assert _props(busybox)["jochwacht:component-kind"] == "logical"
 

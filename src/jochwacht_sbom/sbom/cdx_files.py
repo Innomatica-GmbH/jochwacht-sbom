@@ -30,6 +30,13 @@ PREFIX = "jochwacht:"
 #: The mark of a proven logical component.
 LOGICAL = {"name": PREFIX + "component-kind", "value": "logical"}
 
+#: The words of TR-03183-2 for the three file properties: (holds, does not hold).
+FILE_PROPERTY_WORDS = {
+    "executable": ("executable", "non-executable"),
+    "archive": ("archive", "no archive"),
+    "structured": ("structured", "unstructured"),
+}
+
 #: Package file lists that prove a package delivers no executable or no file.
 NO_FILE_REASONS = ("no_executable_file", "no_delivered_file")
 
@@ -54,14 +61,24 @@ def _prop(key: str, value: str) -> dict[str, str]:
     return {"name": PREFIX + key, "value": value}
 
 
+def file_property(flag: str, holds: bool) -> dict[str, str]:
+    """One of the three file properties, in the words of the guideline."""
+    yes, no = FILE_PROPERTY_WORDS[flag]
+    return {"name": f"bsi:component:{flag}", "value": yes if holds else no}
+
+
+def says_archive(value: str | None) -> bool:
+    """Whether the archive property says "archive"; older SBOMs say "true"."""
+    return value in (FILE_PROPERTY_WORDS["archive"][0], "true")
+
+
 def file_properties(f: DeliveredFileLike, filename: str) -> list[dict[str, str]]:
     """bsi:component:filename, the proven properties and our evidence marks."""
     props: list[dict[str, str]] = [{"name": "bsi:component:filename", "value": filename}]
-    for flag in ("executable", "archive", "structured"):
+    for flag in FILE_PROPERTY_WORDS:
         value = getattr(f, flag)
         if value is not None:
-            props.append({"name": f"bsi:component:{flag}",
-                          "value": "true" if value else "false"})
+            props.append(file_property(flag, value))
     props.append(_prop("evidence:path", f.path))
     props.append(_prop("evidence:origin", f.origin))
     return props

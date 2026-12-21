@@ -43,7 +43,7 @@ def test_the_local_bill_carries_the_delivered_files(scanned: Path) -> None:
     (f,) = inittab["components"]
     assert f["type"] == "file" and f["name"] == "start_getty"
     assert f["hashes"][0]["alg"] == "SHA-512"
-    assert _props(f)["bsi:component:executable"] == "true"
+    assert _props(f)["bsi:component:executable"] == "executable"
     assert _props(f)["jochwacht:evidence:path"] == "bin/start_getty"
     assert _props(inittab)["jochwacht:component-kind"] == "logical"
     assert by[f"{IMAGE}.tar.bz2"]["type"] == "file"
