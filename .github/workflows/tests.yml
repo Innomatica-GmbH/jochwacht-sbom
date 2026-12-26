@@ -3,6 +3,14 @@ on:
   push: { branches: [main] }
   pull_request:
 jobs:
+  # No commit names an AI as its co-author (AGENTS.md); the whole history is read.
+  commits:
+    runs-on: ubuntu-22.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with: { fetch-depth: 0 }
+      - run: python3 .github/check_coauthors.py
   # The release gate must stop a vulnerable state (coordination, 14.11.2026):
   # a dry run of ci/release/gate.sh on a deliberately vulnerable lock, and on
   # the real release locks, which must pass.

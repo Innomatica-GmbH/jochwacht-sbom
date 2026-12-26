@@ -58,6 +58,8 @@ leaves their machine.
   prefix). There is no compatibility rule for the old spelling — there are no
   installations to keep readable.
 - **No AI co-author trailers in commits of this public repository.**
+  `.github/check_coauthors.py` reads the whole history on every push, pull
+  request and release; a commit with one is red and nothing is published.
 - Metadata only: fixtures and tests reference package names and versions;
   nothing here installs or executes third-party packages by design. The one
   exception: the Buildroot fixture (`tests/fixtures/buildroot_qemu_aarch64_2026_02_3`,
