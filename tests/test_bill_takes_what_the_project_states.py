@@ -98,7 +98,7 @@ def test_the_upload_carries_licence_and_checksum(tmp_path: Path) -> None:
 
 def test_the_upload_carries_every_field_of_the_root(tmp_path: Path) -> None:
     """neukunde (uptime-kuma, c182f3b): sent.cdx.json lost the root's MIT,
-    the local bill had it. README: --send uploads "the full bill, with every
+    the local bill had it. docs/sending.md: --send uploads "the full bill, with every
     field it holds"; only name and version are the upload's own."""
     proj = _project(tmp_path)
     local, _ = _bill(proj, "--release", "v3-rc")
@@ -113,7 +113,7 @@ def test_the_upload_carries_every_field_of_the_root(tmp_path: Path) -> None:
     assert {k: v for k, v in sent.items() if k not in own} == {
         k: v for k, v in root.items() if k not in own}
     assert "properties" not in sent
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert "`--send` uploads the full bill, with every field it holds" in readme
 
@@ -146,7 +146,7 @@ def test_sri_forms() -> None:
 
 
 def test_the_readme_says_it() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "bill.md")
                       .read_text(encoding="utf-8").split())
     assert ("Licence and checksum come from the lockfile where it states them (npm: "
             "`license`, `integrity` as SHA-512), never looked up.") in readme

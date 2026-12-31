@@ -154,6 +154,6 @@ def test_a_folder_without_build_system_or_package_list_names_both_and_fails(
 def test_the_help_and_the_readme_name_the_images() -> None:
     helped = " ".join(CliRunner().invoke(main, ["--help"]).output.split())
     assert "unpacked Debian or Alpine images" in helped
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "reads.md")
                       .read_text(encoding="utf-8").split())
     assert "**unpacked Debian and Alpine images**: run the tool in the image" in readme

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from click.testing import CliRunner
+from doctexts import every_text
 from test_build_hebel import _tree
 from test_send_status import KEY
 
@@ -158,7 +159,7 @@ def test_the_summary_and_readme_say_what_goes_up(tmp_path: Path, monkeypatch: An
     res = CliRunner().invoke(main, [str(root), "--send"])
     out = " ".join(res.output.split())
     assert "file names and their SHA-512" in out and "the text of your patches" in out
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert "`--send` uploads the full bill" in readme
     assert "the text of a patch stays on your machine" in readme
@@ -166,7 +167,7 @@ def test_the_summary_and_readme_say_what_goes_up(tmp_path: Path, monkeypatch: An
 
 def test_the_readme_says_when_an_upload_is_unchanged() -> None:
     """daten, rule live in daten-postgres cf286ae1: the components decide, not the bytes."""
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     for sentence in (
         "Whether an upload is a new version is decided by the components alone "
@@ -183,15 +184,16 @@ def test_the_readme_says_when_an_upload_is_unchanged() -> None:
         assert sentence in readme, sentence
     # sicherheit-2 on ab99784: the check needs the entitlement and a full
     # release; a byte-equal upload still leaves its receipt
-    assert "the TR-03183 check runs on it again" not in readme
-    assert "creates nothing" not in readme
+    everywhere = every_text()
+    assert "the TR-03183 check runs on it again" not in everywhere
+    assert "creates nothing" not in everywhere
 
 
 def test_the_readme_says_the_enrichment_follows_the_file_in_force() -> None:
     """daten, daten-postgres 77af3763 (intake.py, newest_enrichment_in): the
     intake compares with the file in force only, and an enrichment is bound to
     the bytes it was made from (A, B, A: A's enrichment counts again)."""
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert ("An enrichment counts only for the file it was made from; when a new file "
             "state arrives, an enrichment of other bytes no longer counts, not even "
@@ -199,4 +201,4 @@ def test_the_readme_says_the_enrichment_follows_the_file_in_force() -> None:
     assert ("A file sent again that was in force earlier is a new file state and in "
             "force again, and so is the enrichment made from it.") in readme
     for wrong in ("The very same file, byte for byte", "an older enrichment no longer counts"):
-        assert wrong not in readme, wrong
+        assert wrong not in every_text(), wrong

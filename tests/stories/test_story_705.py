@@ -1,9 +1,9 @@
-"""#705 (S7 of epic #706): run the tool after the build; the README says what
-that adds, measured, and the CI examples run it that way.
+"""#705 (S7 of epic #706): run the tool after the build; docs/build-folder.md
+says what that adds, measured, and the CI examples run it that way.
 
 The same real sources once without and once with their build folder:
 mosquitto 6e68a2b built with vcpkg (story 702) and openvpn 7812694
-configured with Autoconf (story 704). The numbers are the README's table;
+configured with Autoconf (story 704). The numbers are that page's table;
 a change of either side fails here. The three examples in docs/ci were run
 on the real build of mosquitto (ticket #705); here their order and their
 handling of the key are checked.
@@ -36,7 +36,7 @@ def _counts(run: Any) -> tuple[int, int, int, int]:
 
 
 def _readme_row(project: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "build-folder.md").read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith(f"| {project} "))
     before, after = row.split("|")[3:5]
     return (tuple(int(n) for n in re.findall(r"\d+", before)),

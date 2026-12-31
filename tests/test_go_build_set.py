@@ -250,7 +250,7 @@ def test_with_go_only_the_built_modules_stand(tmp_path: Path,
 
 
 def test_the_readme_says_what_a_go_bill_holds() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "scopes.md")
                       .read_text(encoding="utf-8").split())
     assert "Without Go, a `vendor/modules.txt` is the list." in readme
     assert "the run ends with \"Go toolchain missing\"" in readme
