@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 100" width="760" height="100" role="img" aria-label="Your build goes into jochwacht-sbom, which writes sbom.cdx.json, a CycloneDX SBOM" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<title>Your build goes into jochwacht-sbom, which writes sbom.cdx.json, a CycloneDX SBOM</title>
+<defs><marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563eb"/></marker></defs>
+<rect x="4" y="6" width="200" height="88" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="104" y="45" font-size="20" fill="#1e3a8a" font-weight="700" text-anchor="middle">Your build</text>
+<text x="104" y="71" font-size="15" fill="#475569" text-anchor="middle">sources and build folder</text>
+<rect x="280" y="6" width="200" height="88" rx="12" fill="#eff6ff" stroke="#1e3a8a" stroke-width="2.5"/>
+<text x="380" y="45" font-size="20" fill="#1e3a8a" font-weight="700" text-anchor="middle">jochwacht-sbom</text>
+<text x="380" y="71" font-size="15" fill="#475569" text-anchor="middle">runs on your side</text>
+<rect x="556" y="6" width="200" height="88" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="656" y="45" font-size="20" fill="#1e3a8a" font-weight="700" text-anchor="middle">sbom.cdx.json</text>
+<text x="656" y="71" font-size="15" fill="#475569" text-anchor="middle">CycloneDX SBOM</text>
+<line x1="214" y1="50" x2="270" y2="50" stroke="#2563eb" stroke-width="3" marker-end="url(#spitze)"/>
+<line x1="490" y1="50" x2="546" y2="50" stroke="#2563eb" stroke-width="3" marker-end="url(#spitze)"/>
+</svg>
