@@ -247,7 +247,7 @@ def test_a_link_inside_to_a_folder_inside_is_read_once(tmp_path: Path) -> None:
 
 
 def test_the_readme_says_it() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "safety.md")
                       .read_text(encoding="utf-8").split())
     assert ("A link that leads out of the scanned folder is not followed, and the run "
             "names it") in readme

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 348" width="760" height="348" role="img" aria-label="jochwacht-sbom runs on your machine or in your CI; the SBOM stays with you and is sent to Jochwacht only with --send" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<title>jochwacht-sbom runs on your machine or in your CI; the SBOM stays with you and is sent to Jochwacht only with --send</title>
+<defs><marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563eb"/></marker></defs>
+<rect x="44" y="6" width="300" height="82" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="194" y="40" font-size="19" fill="#1e3a8a" font-weight="700" text-anchor="middle">Your machine</text>
+<text x="194" y="66" font-size="15" fill="#475569" text-anchor="middle">pipx install jochwacht-sbom</text>
+<rect x="416" y="6" width="300" height="82" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="566" y="40" font-size="19" fill="#1e3a8a" font-weight="700" text-anchor="middle">Your CI</text>
+<text x="566" y="66" font-size="15" fill="#475569" text-anchor="middle">GitHub Actions, GitLab CI, Jenkins</text>
+<line x1="194" y1="92" x2="290" y2="134" stroke="#2563eb" stroke-width="3" marker-end="url(#spitze)"/>
+<line x1="566" y1="92" x2="470" y2="134" stroke="#2563eb" stroke-width="3" marker-end="url(#spitze)"/>
+<rect x="230" y="140" width="300" height="74" rx="12" fill="#eff6ff" stroke="#1e3a8a" stroke-width="2.5"/>
+<text x="380" y="172" font-size="19" fill="#1e3a8a" font-weight="700" text-anchor="middle">sbom.cdx.json</text>
+<text x="380" y="196" font-size="15" fill="#475569" text-anchor="middle">stays with you</text>
+<line x1="380" y1="218" x2="380" y2="268" stroke="#2563eb" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#spitze)"/>
+<rect x="390" y="232" width="150" height="24" rx="12" fill="#eff6ff" stroke="#bfdbfe"/>
+<text x="465" y="249" font-size="15" fill="#1e3a8a" font-weight="700" text-anchor="middle">only with --send</text>
+<rect x="230" y="274" width="300" height="68" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="380" y="302" font-size="19" fill="#1e3a8a" font-weight="700" text-anchor="middle">Jochwacht</text>
+<text x="380" y="326" font-size="15" fill="#475569" text-anchor="middle">your subscription</text>
+</svg>

@@ -178,7 +178,7 @@ def test_a_marker_no_target_reaches_keeps_its_own_words(tmp_path: Path) -> None:
 
 
 def test_the_readme_says_it() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "bill.md")
                       .read_text(encoding="utf-8").split())
     assert "**An incomplete bill says so.**" in readme
     assert "`-r FILE` is followed as pip does" in readme

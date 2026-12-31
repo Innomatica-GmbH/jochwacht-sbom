@@ -144,7 +144,7 @@ def test_the_help_and_readme_warn_that_with_tools_runs_the_projects_code() -> No
     res = CliRunner().invoke(main, ["--help"])
     help_text = " ".join(res.output.split())
     assert "runs the project's own build code" in help_text
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "safety.md")
                       .read_text(encoding="utf-8").split())
     assert "`--with-tools` runs the project's own build code" in readme
 

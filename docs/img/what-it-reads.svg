@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 282" width="760" height="282" role="img" aria-label="What jochwacht-sbom reads: package managers, embedded projects, builds and images" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+<title>What jochwacht-sbom reads: package managers, embedded projects, builds and images</title>
+<defs><marker id="spitze" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#2563eb"/></marker></defs>
+<rect x="4" y="6" width="244" height="270" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="126" y="38" font-size="18" fill="#1e3a8a" font-weight="700" text-anchor="middle">Package managers</text>
+<line x1="24" y1="52" x2="228" y2="52" stroke="#bfdbfe" stroke-width="2"/>
+<text x="126" y="78" font-size="16" fill="#1e293b" text-anchor="middle">Conan, vcpkg</text>
+<text x="126" y="104" font-size="16" fill="#1e293b" text-anchor="middle">Cargo, Go modules</text>
+<text x="126" y="130" font-size="16" fill="#1e293b" text-anchor="middle">npm, yarn, pnpm</text>
+<text x="126" y="156" font-size="16" fill="#1e293b" text-anchor="middle">Python incl. uv</text>
+<text x="126" y="182" font-size="16" fill="#1e293b" text-anchor="middle">Maven, Gradle</text>
+<text x="126" y="208" font-size="16" fill="#1e293b" text-anchor="middle">.NET / NuGet</text>
+<text x="126" y="234" font-size="16" fill="#1e293b" text-anchor="middle">PHP Composer</text>
+<text x="126" y="260" font-size="16" fill="#1e293b" text-anchor="middle">Alire</text>
+<rect x="258" y="6" width="244" height="270" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="380" y="38" font-size="18" fill="#1e3a8a" font-weight="700" text-anchor="middle">Embedded projects</text>
+<line x1="278" y1="52" x2="482" y2="52" stroke="#bfdbfe" stroke-width="2"/>
+<text x="380" y="78" font-size="16" fill="#1e293b" text-anchor="middle">Zephyr (west.yml)</text>
+<text x="380" y="104" font-size="16" fill="#1e293b" text-anchor="middle">ESP-IDF</text>
+<text x="380" y="130" font-size="16" fill="#1e293b" text-anchor="middle">PlatformIO</text>
+<text x="380" y="156" font-size="16" fill="#1e293b" text-anchor="middle">Arduino</text>
+<text x="380" y="182" font-size="16" fill="#1e293b" text-anchor="middle">git submodules</text>
+<text x="380" y="208" font-size="16" fill="#1e293b" text-anchor="middle">copied cJSON, SQLite,</text>
+<text x="380" y="234" font-size="16" fill="#1e293b" text-anchor="middle">mbedTLS, lwIP, Paho</text>
+<text x="380" y="260" font-size="16" fill="#1e293b" text-anchor="middle">FPGA IP cores</text>
+<rect x="512" y="6" width="244" height="270" rx="12" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
+<text x="634" y="38" font-size="18" fill="#1e3a8a" font-weight="700" text-anchor="middle">Builds and images</text>
+<line x1="532" y1="52" x2="736" y2="52" stroke="#bfdbfe" stroke-width="2"/>
+<text x="634" y="78" font-size="16" fill="#1e293b" text-anchor="middle">CMake, Meson, Make</text>
+<text x="634" y="104" font-size="16" fill="#1e293b" text-anchor="middle">Yocto</text>
+<text x="634" y="130" font-size="16" fill="#1e293b" text-anchor="middle">Buildroot</text>
+<text x="634" y="156" font-size="16" fill="#1e293b" text-anchor="middle">OpenWrt packages</text>
+<text x="634" y="182" font-size="16" fill="#1e293b" text-anchor="middle">Debian images</text>
+<text x="634" y="208" font-size="16" fill="#1e293b" text-anchor="middle">Alpine images</text>
+</svg>

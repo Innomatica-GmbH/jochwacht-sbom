@@ -2,7 +2,7 @@
 // The build folder says what was built: the versions it found, and what it
 // left out ("not in the build"). Run the tool after the build, in the same
 // workspace; build/ is read with the sources. Checked on mosquitto 6e68a2b
-// (CMake, vcpkg in manifest mode): README, "After the build".
+// (CMake, vcpkg in manifest mode): jochwacht-sbom, docs/build-folder.md.
 // The agent needs your build tools and python3 with venv.
 pipeline {
     agent any

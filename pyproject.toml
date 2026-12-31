@@ -58,7 +58,7 @@ packages = ["src/jochwacht_sbom"]
 [tool.hatch.build.targets.sdist]
 # Kein exclude: placeholder/ und shim/ gibt es seit dem Umzug nicht mehr, und
 # include unten entscheidet ohnehin.
-include = ["src/", "tests/", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
+include = ["src/", "tests/", "docs/", "README.md", "LICENSE", "NOTICE", "pyproject.toml"]
 
 [tool.ruff]
 target-version = "py311"

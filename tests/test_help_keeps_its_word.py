@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from click.testing import CliRunner
+from doctexts import every_text
 
 from jochwacht_sbom.cli import main
 
@@ -44,8 +45,7 @@ def test_the_help_says_what_a_second_run_does(tmp_path: Path) -> None:
     assert "never silently overwritten" not in helped
     assert ("An SBOM this tool wrote there before is replaced, and the run says so; any "
             "other file is left untouched (exit 1).") in helped
-    readme = _flat((ROOT / "README.md").read_text(encoding="utf-8"))
-    assert "never silently overwritten" not in readme
+    assert "never silently overwritten" not in every_text()
 
     app = _app(tmp_path)
     bill = app / "sbom.cdx.json"

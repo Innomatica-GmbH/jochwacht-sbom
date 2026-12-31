@@ -365,7 +365,7 @@ def upload_doc(
         components, stats, project_name=UPLOAD_PRODUCT_FALLBACK,
         spec_version=spec_version, release=release)
     built_name, built_version = stats.build_product or ("", "")
-    # Every field of the local root goes up (README "every field it holds");
+    # Every field of the local root goes up (docs/sending.md "every field it holds");
     # only name and version are the upload's own (coordination, 04.12.2026).
     local_root: dict[str, Any] = dict(doc["metadata"]["component"])
     label = properties.name("release-label")

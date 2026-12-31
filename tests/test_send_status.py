@@ -918,7 +918,7 @@ def test_server_text_is_cleaned_at_the_source() -> None:
 
 
 def test_the_readme_says_that_without_a_terminal_nothing_is_sent() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert ("Without a terminal there is nobody to ask: nothing is sent, and the run "
             "ends with exit 2. In CI, give `--yes`.") in readme
@@ -965,7 +965,7 @@ def test_status_prints_the_progress_on_stderr(tmp_path: Path,
 
 
 def test_the_readme_says_that_status_reports_its_wait() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert ("While it waits it says so on stderr once a minute (\"waiting: light_pending "
             "(1300 components), 2 of 15 min\"); stdout keeps only the ready line.") in readme

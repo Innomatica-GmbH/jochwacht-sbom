@@ -275,7 +275,7 @@ def test_a_module_of_no_distribution_fails(tmp_path: Path) -> None:
 
 
 def test_the_readme_says_where_the_binary_sbom_is() -> None:
-    readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+    readme = " ".join((ROOT / "docs" / "quickstart.md").read_text(encoding="utf-8").split())
     assert ("`jochwacht-sbom-<version>-linux-x86_64.cdx.json` and "
             "`jochwacht-sbom-<version>-linux-aarch64.cdx.json`") in readme
 

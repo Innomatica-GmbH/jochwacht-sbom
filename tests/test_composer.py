@@ -109,7 +109,7 @@ def test_the_bill_is_valid_cyclonedx(tmp_path: Path) -> None:
 
 
 def test_the_readme_and_the_empty_bill_name_php() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "reads.md")
                       .read_text(encoding="utf-8").split())
     assert "Maven/Gradle, PHP (`composer.lock`), Meson" in readme
     from jochwacht_sbom import cli

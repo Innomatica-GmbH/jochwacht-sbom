@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 from click.testing import CliRunner
+from doctexts import every_text
 from test_send_status import (
     BASE,
     ENV,
@@ -370,13 +371,15 @@ def test_status_of_an_upload_before_407_asks_only_the_light(
 
 
 def test_the_readme_and_the_help_say_it() -> None:
-    readme = " ".join((Path(__file__).resolve().parents[1] / "README.md")
+    readme = " ".join((Path(__file__).resolve().parents[1] / "docs" / "sending.md")
                       .read_text(encoding="utf-8").split())
     assert "Accepted is not yet read in." in readme
     assert "never from the first answer" in readme
+    codes = " ".join((Path(__file__).resolve().parents[1] / "docs" / "exit-codes.md")
+                     .read_text(encoding="utf-8").split())
     assert ("| 3 | with `--send`: accepted, but Jochwacht could not read the SBOM in "
-            "(`ingest_failed`, with its reason) |") in readme
-    assert "409 sbom_correction_pending" not in readme       # no longer at the send
+            "(`ingest_failed`, with its reason) |") in codes
+    assert "409 sbom_correction_pending" not in every_text()  # no longer at the send
     helped = CliRunner().invoke(cli.main, ["--help"]).output
     assert "--ingest-wait" in helped
     status_help = " ".join(CliRunner().invoke(cli.status_command, ["--help"]).output.split())
