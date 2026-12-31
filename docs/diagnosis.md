@@ -31,5 +31,4 @@ counts only, no file names. Next to a build system it does read, the bill is
 written and the last line says it is incomplete ("Bill incomplete: build
 files this collector has no reader for … bazel (2)"); no diagnosis file is
 written. Developers who want the
-plain traceback set `JOCHWACHT_SBOM_TRACEBACK=1` (the pre-rename
-`JOCHWACHT_SBOM_TRACEBACK` is still read, so existing setups keep working).
+plain traceback set `JOCHWACHT_SBOM_TRACEBACK=1`.

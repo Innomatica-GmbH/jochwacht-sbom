@@ -1,8 +1,12 @@
 # Security Policy
 
-`jochwacht-sbom` is designed around data minimization: it transmits only
-component names, versions and package ecosystems — never source code, file
-paths or file contents. Verify it yourself with `--dry-run`.
+`jochwacht-sbom` sends nothing unless you run it with `--send`. A send holds
+the whole SBOM: component names, versions and purls, and licence, CPE and
+manufacturer where your build states them; from a Yocto or Buildroot build also
+the delivered files, with their names or paths inside the image and their
+SHA-512. It never holds source code or file contents, the text of a patch, an
+absolute path, a host name or a user name. Verify it yourself with `--dry-run`,
+and see [what goes up](docs/sending.md).
 
 ## Reporting a vulnerability
 
