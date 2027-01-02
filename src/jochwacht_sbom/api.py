@@ -10,6 +10,8 @@ X-Version-Kind, X-Commit and X-Built-At; the answer (``UploadResult``) names
 200 the light, 422 ``release_blocked`` (only with purpose=release), 503
 ``light_pending`` and 429 ``rate_limited`` asked again after Retry-After, 409
 ``upload_superseded`` when a later upload of the version replaced this one.
+The upload itself is sent again after a 503, a 429 or a connection closed before
+the answer, for at most five minutes.
 Under #407 the answer says the upload is accepted and names its state:
 ``ingesting``, ``ingested`` or ``ingest_failed`` (with a reason); ``--send``
 asks ``GET /v1/sbom-uploads/upl_…`` until it is read in, and ``status`` waits
@@ -23,10 +25,12 @@ saved or part of an address.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import http.client
 import json
 import os
+import random
 import re
 import socket
 import ssl
@@ -73,6 +77,8 @@ MAX_SBOM_BYTES = 20 * 1024 * 1024
 
 _TIMEOUT_SECONDS = 300
 _RETRY_DEFAULT = {503: 30.0, 429: 60.0}
+#: ``--send`` starts its last try at most this many seconds after the first.
+UPLOAD_RETRY_SECONDS = 300.0
 #: A key is printable ASCII without blanks. Checked before any request: a line
 #: break in a header value would make the HTTP library fail with the value in
 #: its message.
@@ -220,11 +226,49 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ApiError(message)
 
 
+class _ConnectionLostError(OSError):
+    """The connection was there and was closed before an answer came."""
+
+
+class _Connection(http.client.HTTPSConnection):
+    """Reads the answer also when the sending was cut off.
+
+    The service refuses a large SBOM (503, 429) before it has read it and closes
+    the connection. ``http.client`` then fails in the middle of the sending and
+    never looks at the answer that is already there."""
+
+    def request(self, *args: Any, **kwargs: Any) -> None:
+        if self.sock is None:
+            self.connect()  # what fails here is no lost connection: name, network, certificate
+        # Cut off while sending: the answer may be there, getresponse looks for it.
+        with contextlib.suppress(ConnectionError, ssl.SSLError):
+            super().request(*args, **kwargs)
+
+    def getresponse(self) -> http.client.HTTPResponse:
+        try:
+            return super().getresponse()
+        except (ConnectionError, ssl.SSLError) as exc:
+            raise _ConnectionLostError(str(exc)) from None
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_Connection, req, context=self._context)  # type: ignore[attr-defined]
+
+
+def _body_of(exc: urllib.error.HTTPError) -> bytes:
+    """The body of a refusal; what a closed connection took away is empty."""
+    try:
+        return exc.read()
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
 def build_opener() -> urllib.request.OpenerDirector:
     """An opener that verifies the certificate (honours SSL_CERT_FILE) and
     never follows a redirect."""
     context = ssl.create_default_context()
-    return urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(NoRedirect(), _HttpsHandler(context=context))
 
 
 def _redact(text: str, key: str) -> str:
@@ -244,6 +288,22 @@ def _unreachable(base: str, exc: BaseException, key: str) -> ApiError:
     return ApiError(msg)
 
 
+class _TryAgainError(ApiError):
+    """The service refused the SBOM with 503 or 429, or closed the connection
+    before it answered: the same request is sent again after ``delay`` seconds."""
+
+    def __init__(self, message: str, *, answer: str, delay: float) -> None:
+        super().__init__(message)
+        self.answer = answer
+        self.delay = delay
+
+
+def _with_jitter(delay: float) -> float:
+    """*delay* and up to a quarter more (at least a second), never less: builds
+    refused at the same moment do not all come back at the same moment."""
+    return delay + random.uniform(0.0, max(1.0, delay / 4))  # noqa: S311 — a wait, no secret
+
+
 @dataclass(frozen=True)
 class StatusResult:
     exit_code: int
@@ -256,10 +316,13 @@ def built_now() -> str:
 
 
 class Client:
-    """One base address and one key; the opener can be replaced in tests."""
+    """One base address and one key; the opener can be replaced in tests.
+    *progress* gets one line each time the SBOM is sent again."""
 
-    def __init__(self, base: str, key: str, *, opener: Any = None) -> None:
+    def __init__(self, base: str, key: str, *, opener: Any = None,
+                 progress: Callable[[str], None] | None = None) -> None:
         self.base = base
+        self._progress = progress
         self._key = key
         self._opener = opener if opener is not None else build_opener()
 
@@ -275,8 +338,20 @@ class Client:
             self.base + path, data=data, headers=headers,
             method="POST" if data is not None else "GET")
 
-    def upload(self, sbom: bytes, *, product: str, version: UploadVersion) -> dict[str, Any]:
-        """POST the SBOM bytes as written to /v1/sbom-uploads; the UploadResult."""
+    def upload(  # noqa: PLR0913 — what is sent, and the clock for the tests
+        self, sbom: bytes, *, product: str, version: UploadVersion,
+        retry_for: float = UPLOAD_RETRY_SECONDS,
+        sleep: Callable[[float], None] | None = None,
+        clock: Callable[[], float] | None = None,
+    ) -> dict[str, Any]:
+        """POST the SBOM bytes as written to /v1/sbom-uploads; the UploadResult.
+
+        503 and 429 mean "later": the same request is sent again after
+        Retry-After (else ``_RETRY_DEFAULT``) and a little chance, as long as
+        the next try starts within *retry_for* seconds of the first. A
+        connection closed before the answer counts as 503. Every other refusal
+        and a service that cannot be reached end at once. Sending again does
+        not count twice: the service takes the same content as unchanged."""
         name = check_product(product)
         if not name:
             raise ApiError(f"The product is not named: --product or {PRODUCT_ENV}. "
@@ -300,18 +375,49 @@ class Client:
             extra["X-Commit"] = commit
         if version.built_at:
             extra["X-Built-At"] = version.built_at
-        req = self._request(UPLOAD_PATH, data=sbom, extra=extra)
+        sleep = sleep or time.sleep
+        clock = clock or time.monotonic
+        start = clock()
+        tries = 1
+        while True:
+            try:
+                return self._send_once(self._request(UPLOAD_PATH, data=sbom, extra=extra))
+            except _TryAgainError as exc:
+                now = clock()
+                left = start + retry_for - now
+                if exc.delay > left:
+                    tried = f" Sent {tries} times in {int(now - start)} s." if tries > 1 else ""
+                    raise ApiError(f"{exc}{tried}") from None
+                delay = min(_with_jitter(exc.delay), left)
+                if self._progress is not None:
+                    self._progress(f"Jochwacht answered {exc.answer}; sending the SBOM again "
+                                   f"in {round(delay)} s")
+            sleep(delay)
+            tries += 1
+
+    def _send_once(self, req: urllib.request.Request) -> dict[str, Any]:
+        """One try of the upload; ``_TryAgainError`` for 503, 429 and a lost connection."""
         try:
             with self._opener.open(req, timeout=_TIMEOUT_SECONDS) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
-            code, sentence = _refusal_text(exc.read(), self._key, _UPLOAD_SENTENCES)
+            code, sentence = _refusal_text(_body_of(exc), self._key, _UPLOAD_SENTENCES)
             if exc.code == 404 and not code:
                 sentence = (f"{self.base} has no {UPLOAD_PATH}: is {URL_ENV} the address "
                             f"of your Jochwacht service?")
             msg = f"Jochwacht refused the SBOM (HTTP {exc.code} {code}): {sentence}".replace(
                 "  ", " ")
+            if exc.code in _RETRY_DEFAULT:
+                after = _retry_after(exc.headers)
+                delay = after if after is not None else _RETRY_DEFAULT[exc.code]
+                raise _TryAgainError(msg, answer=f"{exc.code} {code}".strip(),
+                                     delay=max(1.0, delay)) from None
             raise ApiError(msg) from None
+        except _ConnectionLostError:
+            # Whether it arrived is unknown; the same content does not count twice.
+            msg = f"{self.base} closed the connection before it answered."
+            raise _TryAgainError(msg, answer="nothing and closed the connection",
+                                 delay=_RETRY_DEFAULT[503]) from None
         except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
             raise _unreachable(self.base, exc, self._key) from None
         except (ValueError, http.client.HTTPException) as exc:

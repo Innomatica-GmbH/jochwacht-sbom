@@ -206,7 +206,7 @@ def test_an_sbom_over_20_mb_is_not_sent() -> None:
 def _refused(status: int, code: str, **extra: Any) -> str:
     opener = FakeOpener([(status, problem(status, code, **extra), {})])
     with pytest.raises(ApiError) as caught:
-        Client(BASE, KEY, opener=opener).upload(b"{}", product="fw", version=V)
+        Client(BASE, KEY, opener=opener).upload(b"{}", product="fw", version=V, retry_for=0)
     return str(caught.value)
 
 
