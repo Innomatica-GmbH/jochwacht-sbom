@@ -98,10 +98,11 @@ def test_the_same_request_is_sent_again() -> None:
 def test_always_refused_ends_within_the_limit(status: int, body: dict[str, Any]) -> None:
     opener = FakeOpener([(status, body, {"Retry-After": "30"})] * 50)
     text, clock, lines = _fails(opener)
-    assert 200 < sum(clock.slept) <= api.UPLOAD_RETRY_SECONDS
+    passed = clock.now - 1000.0  # not sum(slept): that rounds differently
+    assert 200 < passed <= api.UPLOAD_RETRY_SECONDS
     assert len(lines) == len(clock.slept) == len(opener.requests) - 1
     assert f"HTTP {status} {body['code']}" in text
-    assert f"Sent {len(opener.requests)} times in {int(sum(clock.slept))} s." in text
+    assert f"Sent {len(opener.requests)} times in {int(passed)} s." in text
 
 
 def test_retry_after_0_does_not_hammer(monkeypatch: pytest.MonkeyPatch) -> None:
