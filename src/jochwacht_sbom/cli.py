@@ -549,7 +549,9 @@ def _run(  # noqa: PLR0913 — mirrors the CLI surface
 
         commit = git_head(path)
     version = api.UploadVersion(label=label, kind=kind, commit=commit, built_at=api.built_now())
-    client = api.Client(api_base, api_key)
+    client = api.Client(
+        api_base, api_key,
+        progress=lambda line: console.print(f"[dim]{fg(line)}[/dim]", soft_wrap=True))
     answer = client.upload(upload_copy.read_bytes(), product=product, version=version)
     if assume_yes:
         # --yes asks nothing, but still says which file left the house.
