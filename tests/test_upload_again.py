@@ -150,13 +150,13 @@ def test_a_refusal_after_a_503_ends_it() -> None:
     assert "HTTP 401" in text and len(clock.slept) == 1
 
 
-def test_a_broken_connection_is_sent_once() -> None:
+def test_a_service_that_cannot_be_reached_is_asked_once() -> None:
     class Broken:
         calls = 0
 
         def open(self, req: Any, timeout: float = 0) -> Any:
             self.calls += 1
-            raise urllib.error.URLError("connection reset")
+            raise urllib.error.URLError("no route to host")
 
     opener = Broken()
     text, clock, _ = _fails(opener)

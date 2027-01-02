@@ -75,8 +75,9 @@ user name is in it.
 - When the service is busy (`503`) or the key's call limit is reached (`429`),
   `--send` sends the same SBOM again after Retry-After (else 30 or 60 s) plus a
   little chance. The last try starts at most five minutes after the first; each
-  wait is one line in the log. Nothing counts twice. Every other refusal and a
-  broken connection end at once with exit 1. If another run sends a newer SBOM
+  wait is one line in the log. Nothing counts twice. A connection
+  closed before the answer counts as `503`. Every other refusal and a service
+  that cannot be reached end at once with exit 1. If another run sends a newer SBOM
   of the same branch meanwhile, the older one is in force afterwards, until the
   next upload: let only one run per branch send at a time.
 - `--send` needs the product: `--product` or `JOCHWACHT_PRODUCT`, its id

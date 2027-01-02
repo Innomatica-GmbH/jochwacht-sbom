@@ -10,7 +10,8 @@ X-Version-Kind, X-Commit and X-Built-At; the answer (``UploadResult``) names
 200 the light, 422 ``release_blocked`` (only with purpose=release), 503
 ``light_pending`` and 429 ``rate_limited`` asked again after Retry-After, 409
 ``upload_superseded`` when a later upload of the version replaced this one.
-The upload itself is sent again after a 503 or 429, for at most five minutes.
+The upload itself is sent again after a 503, a 429 or a connection closed before
+the answer, for at most five minutes.
 Under #407 the answer says the upload is accepted and names its state:
 ``ingesting``, ``ingested`` or ``ingest_failed`` (with a reason); ``--send``
 asks ``GET /v1/sbom-uploads/upl_…`` until it is read in, and ``status`` waits
@@ -24,6 +25,7 @@ saved or part of an address.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import http.client
 import json
@@ -224,11 +226,49 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ApiError(message)
 
 
+class _ConnectionLostError(OSError):
+    """The connection was there and was closed before an answer came."""
+
+
+class _Connection(http.client.HTTPSConnection):
+    """Reads the answer also when the sending was cut off.
+
+    The service refuses a large SBOM (503, 429) before it has read it and closes
+    the connection. ``http.client`` then fails in the middle of the sending and
+    never looks at the answer that is already there."""
+
+    def request(self, *args: Any, **kwargs: Any) -> None:
+        if self.sock is None:
+            self.connect()  # what fails here is no lost connection: name, network, certificate
+        # Cut off while sending: the answer may be there, getresponse looks for it.
+        with contextlib.suppress(ConnectionError, ssl.SSLError):
+            super().request(*args, **kwargs)
+
+    def getresponse(self) -> http.client.HTTPResponse:
+        try:
+            return super().getresponse()
+        except (ConnectionError, ssl.SSLError) as exc:
+            raise _ConnectionLostError(str(exc)) from None
+
+
+class _HttpsHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_Connection, req, context=self._context)  # type: ignore[attr-defined]
+
+
+def _body_of(exc: urllib.error.HTTPError) -> bytes:
+    """The body of a refusal; what a closed connection took away is empty."""
+    try:
+        return exc.read()
+    except (OSError, http.client.HTTPException):
+        return b""
+
+
 def build_opener() -> urllib.request.OpenerDirector:
     """An opener that verifies the certificate (honours SSL_CERT_FILE) and
     never follows a redirect."""
     context = ssl.create_default_context()
-    return urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(NoRedirect(), _HttpsHandler(context=context))
 
 
 def _redact(text: str, key: str) -> str:
@@ -249,8 +289,8 @@ def _unreachable(base: str, exc: BaseException, key: str) -> ApiError:
 
 
 class _TryAgainError(ApiError):
-    """The service refused the SBOM with 503 or 429: nothing was accepted, and
-    the same request may be sent again after ``delay`` seconds."""
+    """The service refused the SBOM with 503 or 429, or closed the connection
+    before it answered: the same request is sent again after ``delay`` seconds."""
 
     def __init__(self, message: str, *, answer: str, delay: float) -> None:
         super().__init__(message)
@@ -308,8 +348,9 @@ class Client:
 
         503 and 429 mean "later": the same request is sent again after
         Retry-After (else ``_RETRY_DEFAULT``) and a little chance, as long as
-        the next try starts within *retry_for* seconds of the first. Every
-        other refusal and a broken connection end at once. Sending again does
+        the next try starts within *retry_for* seconds of the first. A
+        connection closed before the answer counts as 503. Every other refusal
+        and a service that cannot be reached end at once. Sending again does
         not count twice: the service takes the same content as unchanged."""
         name = check_product(product)
         if not name:
@@ -355,12 +396,12 @@ class Client:
             tries += 1
 
     def _send_once(self, req: urllib.request.Request) -> dict[str, Any]:
-        """One try of the upload; ``_TryAgainError`` for 503 and 429."""
+        """One try of the upload; ``_TryAgainError`` for 503, 429 and a lost connection."""
         try:
             with self._opener.open(req, timeout=_TIMEOUT_SECONDS) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
-            code, sentence = _refusal_text(exc.read(), self._key, _UPLOAD_SENTENCES)
+            code, sentence = _refusal_text(_body_of(exc), self._key, _UPLOAD_SENTENCES)
             if exc.code == 404 and not code:
                 sentence = (f"{self.base} has no {UPLOAD_PATH}: is {URL_ENV} the address "
                             f"of your Jochwacht service?")
@@ -372,6 +413,11 @@ class Client:
                 raise _TryAgainError(msg, answer=f"{exc.code} {code}".strip(),
                                      delay=max(1.0, delay)) from None
             raise ApiError(msg) from None
+        except _ConnectionLostError:
+            # Whether it arrived is unknown; the same content does not count twice.
+            msg = f"{self.base} closed the connection before it answered."
+            raise _TryAgainError(msg, answer="nothing and closed the connection",
+                                 delay=_RETRY_DEFAULT[503]) from None
         except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
             raise _unreachable(self.base, exc, self._key) from None
         except (ValueError, http.client.HTTPException) as exc:
